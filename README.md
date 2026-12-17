@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.4.2.** Seven tools, 144 tests, CI on Ubuntu and Windows. `add_application` and `list_followups` have been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.4.2.** Seven tools, 144 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -231,7 +231,8 @@ test/                   one test file per module, synthetic fixtures only
 ## Limitations
 
 - Needs a service account (or Application Default Credentials with the Sheets scope); there is no browser sign-in flow yet.
-- `update_status` and `mark_applied` are covered by tests but not yet exercised against a live sheet. Run them with `dryRun: true` first.
+- Dry-run previews describe the change but do not show the final cell text (for example a note after appending).
+- There is no read-only tool to list applications or the watching section yet.
 - Dates like `29 Oct` get the nearest year to today, because the sheet does not store one.
 - `mark_applied` inserts the new row before deleting the old one, so a failure in between leaves a duplicate, never a lost row.
 - `check_red_flags` is only as good as the facts it is given; it cannot look up a commute time.
@@ -241,7 +242,8 @@ test/                   one test file per module, synthetic fixtures only
 
 ## Roadmap
 
-- **v0.4.2** (now): CI, safer profile parsing and matching, short placements flagged as a fallback. Next: live tests of every write tool.
+- **v0.4.2** (done): CI, safer profile parsing and matching, short placements flagged as a fallback, every write tool tested on a real sheet.
+- **v0.4.3**: `list_applications` (read-only), and dry-run previews that show the final cell text.
 - **v0.5**: `/rank`, one score combining `check_red_flags` and `match_profile`.
 - **v0.6**: `/apply`, a writer sub-agent and an independent reviewer sub-agent that rejects any claim not in the profile; export to `.docx`, PDF and plain text from one structured CV.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
