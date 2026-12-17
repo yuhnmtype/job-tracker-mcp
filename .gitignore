@@ -1,0 +1,19 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Service-account / OAuth credential files
+service-account*.json
+credentials*.json
+client_secret*.json
+# Personal rules (postcode, visa, hours): only rules.example.json is committed
+rules.json
+rules.local.json
+# Personal master profile (CV facts, contact details): only profile.example.md is committed
+profile.md
+profile.local.md
+# Real tracker exports must never be committed
+test/fixtures/private/
+*.log

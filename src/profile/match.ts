@@ -1,0 +1,119 @@
+import { isContact, isNeverClaim, type Bullet, type Item, type Profile } from "./parse.ts";
+
+/** Lowercase and drop spaces, dots, hyphens and underscores, so "Power BI", "power-bi" and "power_bi" compare equal. */
+export const normKw = (s: string): string => s.toLowerCase().replace(/^#/, "").replace(/[\s._-]+/g, "");
+
+/** Whole-word (or whole-phrase) search, case-insensitive, allowing a plural "s". */
+export function keywordInText(text: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase().replace(/^#/, "");
+  if (!kw) return false;
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9])${escaped}s?(?![a-z0-9])`, "i").test(text);
+}
+
+/** True when a keyword matches one of the tags or appears in the text. */
+export function keywordMatches(keyword: string, tags: readonly string[], text: string): boolean {
+  const nk = normKw(keyword);
+  return tags.some((t) => normKw(t) === nk) || keywordInText(text, keyword);
+}
+
+export interface BulletMatch {
+  bullet: Bullet;
+  matched: string[];
+}
+export interface ItemMatch {
+  section: string;
+  item: Item;
+  /** Keywords this item gives evidence for. */
+  covers: string[];
+  /** Best-matching bullets first. */
+  bullets: BulletMatch[];
+}
+export interface ListedMatch {
+  section: string;
+  text: string;
+  matched: string[];
+}
+export interface MatchResult {
+  keywords: string[];
+  /** Keywords with any evidence (items or listed lines). */
+  found: string[];
+  /** Keywords with no evidence anywhere. */
+  gaps: string[];
+  /** Keywords that only appear in a loose list (for example Skills), with no supporting project or job. */
+  listedOnly: string[];
+  items: ItemMatch[];
+  listed: ListedMatch[];
+}
+
+/**
+ * Rank profile items against job-posting keywords and report which keywords have NO evidence.
+ * Pure function. The "Contact" and "Never claim" sections are never used as evidence.
+ */
+export function matchProfile(
+  profile: Profile,
+  rawKeywords: string[],
+  opts: { maxItems: number; bulletsPerItem: number }
+): MatchResult {
+  const keywords: string[] = [];
+  const seen = new Set<string>();
+  for (const k of rawKeywords) {
+    const key = normKw(k);
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      keywords.push(k.trim().replace(/^#/, ""));
+    }
+  }
+
+  const itemEvidence = new Set<string>();
+  const listedEvidence = new Set<string>();
+  const items: (ItemMatch & { order: number; weight: number })[] = [];
+  const listed: ListedMatch[] = [];
+  let order = 0;
+
+  for (const s of profile.sections) {
+    if (isContact(s) || isNeverClaim(s)) continue;
+
+    for (const b of s.loose) {
+      const matched = keywords.filter((k) => keywordMatches(k, b.tags, b.text));
+      if (matched.length === 0) continue;
+      matched.forEach((k) => listedEvidence.add(k));
+      listed.push({ section: s.name, text: b.text, matched });
+    }
+
+    for (const item of s.items) {
+      const covers = new Set<string>();
+      const header = [item.title, item.org ?? ""].join(" ");
+      for (const k of keywords) if (keywordMatches(k, item.tags, header)) covers.add(k);
+
+      const bullets: BulletMatch[] = item.bullets.map((bullet) => {
+        const matched = keywords.filter((k) => keywordMatches(k, [...bullet.tags, ...item.tags], bullet.text));
+        matched.forEach((k) => covers.add(k));
+        return { bullet, matched };
+      });
+      if (covers.size === 0) continue;
+
+      covers.forEach((k) => itemEvidence.add(k));
+      const weight = bullets.reduce((sum, b) => sum + b.matched.length, 0);
+      const best = bullets
+        .map((b, idx) => ({ ...b, idx }))
+        .filter((b) => b.matched.length > 0)
+        .sort((a, b) => b.matched.length - a.matched.length || a.idx - b.idx)
+        .slice(0, opts.bulletsPerItem)
+        .map(({ bullet, matched }) => ({ bullet, matched }));
+      items.push({ section: s.name, item, covers: keywords.filter((k) => covers.has(k)), bullets: best, order: order++, weight });
+    }
+  }
+
+  items.sort((a, b) => b.covers.length - a.covers.length || b.weight - a.weight || a.order - b.order);
+
+  const found = keywords.filter((k) => itemEvidence.has(k) || listedEvidence.has(k));
+  return {
+    keywords,
+    found,
+    gaps: keywords.filter((k) => !itemEvidence.has(k) && !listedEvidence.has(k)),
+    listedOnly: keywords.filter((k) => listedEvidence.has(k) && !itemEvidence.has(k)),
+    items: items.slice(0, opts.maxItems).map(({ order: _o, weight: _w, ...rest }) => rest),
+    listed,
+  };
+}

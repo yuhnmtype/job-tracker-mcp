@@ -1,0 +1,18 @@
+{
+  "homePostcode": "AB1 2CD",
+  "needsVisaSponsorship": true,
+  "ukResidencyYears": 0,
+  "hasUkDrivingLicence": false,
+  "ageBand": "21+",
+  "partTime": {
+    "maxHoursPerWeek": 20,
+    "negotiableUpToHours": 25
+  },
+  "commute": {
+    "hybridMaxMinutes": 60,
+    "hybridMaxOfficeDays": 3,
+    "onsiteMaxMinutes": 30,
+    "bonusFraction": 0.5,
+    "overLimit": "warn"
+  }
+}

@@ -1,0 +1,163 @@
+/**
+ * Master profile: a plain markdown file holding the facts a CV or cover letter may use.
+ *
+ *   ## Section
+ *   - loose line (e.g. "Languages: Python, TypeScript")
+ *   ### Title | Organisation | Dates #optional #item-tags
+ *   - Achievement written as a fact #tag #another-tag
+ *
+ * Tags go at the END of a line. Everything else is free text.
+ */
+export interface Bullet {
+  text: string;
+  tags: string[];
+  /** 1-based line number in the file. */
+  line: number;
+}
+
+export interface Item {
+  title: string;
+  org?: string;
+  dates?: string;
+  /** Tags written on the heading line; they apply to every bullet of the item. */
+  tags: string[];
+  bullets: Bullet[];
+  line: number;
+}
+
+export interface Section {
+  name: string;
+  /** Lowercase letters and digits only, e.g. "neverclaim". */
+  key: string;
+  items: Item[];
+  /** Bullets directly under the section heading (Contact, Skills, "Never claim"...). */
+  loose: Bullet[];
+  line: number;
+}
+
+export interface Profile {
+  sections: Section[];
+  warnings: string[];
+}
+
+const TAG = /#([A-Za-z][A-Za-z0-9+._-]*)/g;
+const TAG_TAIL = /(?:\s+#[A-Za-z][A-Za-z0-9+._-]*)+\s*$/;
+const PLACEHOLDER = /\b(?:TODO|TBD|XXX|FIXME)\b|<[^<>\n]+>/;
+const STANDARD_SECTIONS = ["education", "experience", "project", "skill"] as const;
+
+export const sectionKey = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+export const isContact = (s: Section): boolean => s.key.startsWith("contact");
+export const isNeverClaim = (s: Section): boolean => ["neverclaim", "donotclaim", "dontclaim"].includes(s.key);
+
+/** Split trailing #tags off a line. "Ranked #1" and "C#" are not tags: a tag must start with a letter and follow a space. */
+export function splitTags(raw: string): { text: string; tags: string[] } {
+  const m = TAG_TAIL.exec(raw);
+  if (!m) return { text: raw.trim(), tags: [] };
+  const tags = [...m[0].matchAll(TAG)].map((t) => t[1]!.toLowerCase().replace(/[._-]+$/, "")).filter(Boolean);
+  return { text: raw.slice(0, m.index).trim(), tags: [...new Set(tags)] };
+}
+
+export function parseProfile(text: string): Profile {
+  // Blank out HTML comments but keep their newlines, so line numbers stay correct.
+  const cleaned = text.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ""));
+  const lines = cleaned.split(/\r?\n/);
+
+  const sections: Section[] = [];
+  const warnings: string[] = [];
+  const placeholderLines: number[] = [];
+  const ignoredLines: number[] = [];
+  let section: Section | null = null;
+  let item: Item | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineNo = i + 1;
+    const line = (lines[i] ?? "").trim();
+    if (!line) continue;
+    if (PLACEHOLDER.test(line)) placeholderLines.push(lineNo);
+
+    let m: RegExpExecArray | null;
+    if ((m = /^##\s+(.+)$/.exec(line))) {
+      const name = m[1]!.trim();
+      section = { name, key: sectionKey(name), items: [], loose: [], line: lineNo };
+      sections.push(section);
+      item = null;
+    } else if (/^#\s/.test(line)) {
+      // document title: ignored
+    } else if ((m = /^###\s+(.+)$/.exec(line))) {
+      const { text: heading, tags } = splitTags(m[1]!);
+      const [title = "", org, dates] = heading.split("|").map((p) => p.trim());
+      if (!section) {
+        warnings.push(`Item "${title}" (line ${lineNo}) is above the first "## Section" and was ignored.`);
+        item = null;
+      } else {
+        item = { title, org: org || undefined, dates: dates || undefined, tags, bullets: [], line: lineNo };
+        section.items.push(item);
+      }
+    } else if ((m = /^[-*]\s+(.+)$/.exec(line))) {
+      const { text: body, tags } = splitTags(m[1]!);
+      if (!body) continue;
+      const bullet: Bullet = { text: body, tags, line: lineNo };
+      if (item) item.bullets.push(bullet);
+      else if (section) section.loose.push(bullet);
+      else warnings.push(`Line ${lineNo} is above the first "## Section" and was ignored.`);
+    } else {
+      ignoredLines.push(lineNo);
+    }
+  }
+
+  if (sections.length === 0) {
+    warnings.push('No "## Section" headings found.');
+  } else {
+    const missing = STANDARD_SECTIONS.filter((k) => !sections.some((s) => s.key.includes(k)));
+    if (missing.length) warnings.push(`No section found for: ${missing.join(", ")} (expected Education, Experience, Projects, Skills).`);
+  }
+  if (ignoredLines.length) {
+    warnings.push(`Line(s) ${ignoredLines.slice(0, 8).join(", ")} are not headings or "- " bullets, so they were ignored.`);
+  }
+  if (placeholderLines.length) {
+    warnings.push(`Placeholder text (TODO, TBD, XXX or <...>) is still on line(s) ${placeholderLines.slice(0, 8).join(", ")}.`);
+  }
+
+  const seen = new Set<string>();
+  let untagged = 0;
+  let untaggedExample = "";
+  for (const s of sections) {
+    for (const it of s.items) {
+      const id = `${s.key}|${it.title}|${it.org ?? ""}`.toLowerCase();
+      if (seen.has(id)) warnings.push(`Duplicate item "${it.title}" in ${s.name} (line ${it.line}).`);
+      seen.add(id);
+      if (it.bullets.length === 0) warnings.push(`Item "${it.title}" (line ${it.line}) has no bullets.`);
+      if (!it.dates && (s.key.includes("education") || s.key.includes("experience"))) {
+        warnings.push(`Item "${it.title}" (line ${it.line}) has no dates.`);
+      }
+      if (it.tags.length === 0) {
+        for (const b of it.bullets) {
+          if (b.tags.length === 0) {
+            untagged++;
+            untaggedExample ||= it.title;
+          }
+        }
+      }
+    }
+  }
+  if (untagged > 0) {
+    warnings.push(
+      `${untagged} bullet(s) have no tags (for example under "${untaggedExample}"). match_profile can still use their words, but tags make matching more reliable.`
+    );
+  }
+
+  return { sections, warnings };
+}
+
+/** Every distinct tag used anywhere in the profile, sorted. */
+export function allTags(profile: Profile): string[] {
+  const tags = new Set<string>();
+  for (const s of profile.sections) {
+    for (const b of s.loose) b.tags.forEach((t) => tags.add(t));
+    for (const it of s.items) {
+      it.tags.forEach((t) => tags.add(t));
+      for (const b of it.bullets) b.tags.forEach((t) => tags.add(t));
+    }
+  }
+  return [...tags].sort();
+}

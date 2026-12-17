@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { runCheckRedFlags } from "../src/tools/checkRedFlags.ts";
+import type * as z from "zod/v4";
+import type { rulesSchema } from "../src/rules/schema.ts";
+import type { factsSchema } from "../src/redflags/engine.ts";
+import { makeDeps } from "./fixtures/sampleTracker.ts";
+
+type Facts = z.input<typeof factsSchema>;
+type RulesInput = z.input<typeof rulesSchema>;
+
+const run = async (facts: Facts, rules: RulesInput = {}) => (await runCheckRedFlags(makeDeps({}, rules).deps, facts)).text;
+const verdictOf = (text: string) => /Verdict: (\w+)/.exec(text)?.[1];
+
+/** A placement posting that triggers nothing: remote, offered sponsorship, AI/data role. */
+const cleanPlacement: Facts = {
+  search: "placement",
+  kind: "placement",
+  sponsorship: "offered",
+  roleFit: "ai-data-software",
+  workMode: "remote",
+  hourlyPayGbp: 14,
+};
+const cleanPartTime: Facts = { search: "part-time", kind: "part-time", hoursPerWeek: 18, workMode: "onsite", commuteMinutes: 20, hourlyPayGbp: 13 };
+
+describe("check_red_flags: baseline", () => {
+  it("returns OK when nothing is wrong", async () => {
+    const text = await run(cleanPlacement);
+    assert.equal(verdictOf(text), "OK");
+    assert.match(text, /Good signs/);
+    assert.match(text, /Rules: test rules/);
+  });
+
+  it("lists unknowns under 'To check' without changing the verdict", async () => {
+    const text = await run({ search: "placement", kind: "placement", workMode: "remote", roleFit: "ai-data-software" });
+    assert.equal(verdictOf(text), "OK");
+    assert.match(text, /\[visa\]/);
+    assert.match(text, /\[pay\]/);
+  });
+
+  it("names the company and role in the header", async () => {
+    const text = await run({ ...cleanPlacement, company: "Acme", role: "Data Placement" });
+    assert.match(text, /Red-flag check: Acme \/ Data Placement \[placement search\]/);
+  });
+});
+
+describe("check_red_flags: visa, residency, vetting, licence", () => {
+  it("skips when there is no sponsorship", async () => {
+    const text = await run({ ...cleanPlacement, sponsorship: "not_offered" });
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /\[visa-sponsorship\]/);
+    assert.match(text, /skip it \(no CV or cover letter\)/);
+  });
+
+  it("skips when Graduate Visa holders are not considered", async () => {
+    const text = await run({ ...cleanPlacement, considersGraduateVisa: "no" });
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /\[graduate-visa\]/);
+  });
+
+  it("ignores the visa rule when the rules file says no sponsorship is needed", async () => {
+    const text = await run({ ...cleanPlacement, sponsorship: "not_offered" }, { needsVisaSponsorship: false });
+    assert.equal(verdictOf(text), "OK");
+  });
+
+  it("does not apply the sponsorship rule to part-time searches", async () => {
+    const text = await run({ ...cleanPartTime, sponsorship: "not_offered" });
+    assert.ok(!text.includes("[visa-sponsorship]"));
+  });
+
+  it("skips when more UK residency is required than the user has", async () => {
+    const text = await run({ ...cleanPlacement, requiredUkResidencyYears: 5 });
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /5 years of UK residency; your rules file says 0/);
+  });
+
+  it("allows residency the user already meets", async () => {
+    const text = await run({ ...cleanPlacement, requiredUkResidencyYears: 3 }, { ukResidencyYears: 3 });
+    assert.equal(verdictOf(text), "OK");
+  });
+
+  it("warns, but does not skip, for security vetting", async () => {
+    const text = await run({ ...cleanPlacement, securityVetting: "required" });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /\[security-vetting\]/);
+  });
+
+  it("skips a licence requirement only while the user has no licence", async () => {
+    const facts: Facts = { ...cleanPlacement, requiresUkDrivingLicence: "yes" };
+    assert.equal(verdictOf(await run(facts)), "SKIP");
+    assert.equal(verdictOf(await run(facts, { hasUkDrivingLicence: true })), "OK");
+  });
+});
+
+describe("check_red_flags: kind of role and fit", () => {
+  it("skips fixed-term and permanent roles in the placement search", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPlacement, kind: "fixed-term-contract" })), "SKIP");
+    assert.equal(verdictOf(await run({ ...cleanPlacement, kind: "graduate-or-permanent" })), "SKIP");
+  });
+
+  it("accepts a 6-month placement and a summer internship, with a note", async () => {
+    const short = await run({ ...cleanPlacement, durationMonths: 6 });
+    assert.equal(verdictOf(short), "OK");
+    assert.match(short, /\[short-placement\]/);
+
+    const intern = await run({ ...cleanPlacement, kind: "internship", durationMonths: 3 });
+    assert.equal(verdictOf(intern), "OK");
+    assert.match(intern, /\[internship\]/);
+  });
+
+  it("scores role fit", async () => {
+    assert.match(await run({ ...cleanPlacement, roleFit: "non-tech" }), /Warnings:[\s\S]*\[role-fit\]/);
+    assert.equal(verdictOf(await run({ ...cleanPlacement, roleFit: "non-tech" })), "CAUTION");
+    assert.match(await run({ ...cleanPlacement, roleFit: "other-tech" }), /Notes:[\s\S]*\[role-fit\]/);
+  });
+
+  it("warns about a non part-time role in the part-time search", async () => {
+    const text = await run({ ...cleanPartTime, kind: "graduate-or-permanent" });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /\[role-type\]/);
+  });
+});
+
+describe("check_red_flags: part-time hours", () => {
+  it("accepts hours within the limit", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPartTime, hoursPerWeek: 20 })), "OK");
+  });
+
+  it("suggests negotiating hours between 20 and 25", async () => {
+    const text = await run({ ...cleanPartTime, hoursPerWeek: 24.5 });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /Worth negotiating:[\s\S]*cap the contract at 20h/);
+  });
+
+  it("skips hours above 25", async () => {
+    const text = await run({ ...cleanPartTime, hoursPerWeek: 26 });
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /\[hours\]/);
+  });
+
+  it("asks to confirm hours when they are not stated", async () => {
+    const text = await run({ ...cleanPartTime, hoursPerWeek: undefined });
+    assert.match(text, /To check:[\s\S]*\[hours\]/);
+  });
+
+  it("honours custom limits from the rules file", async () => {
+    const text = await run({ ...cleanPartTime, hoursPerWeek: 17 }, { partTime: { maxHoursPerWeek: 16, negotiableUpToHours: 18 } });
+    assert.equal(verdictOf(text), "CAUTION");
+  });
+});
+
+describe("check_red_flags: commute", () => {
+  const base: Facts = { ...cleanPlacement, workMode: "onsite" };
+
+  it("allows up to an hour when hybrid with up to 3 office days", async () => {
+    assert.equal(verdictOf(await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 3, commuteMinutes: 55 })), "OK");
+    assert.equal(verdictOf(await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 3, commuteMinutes: 70 })), "CAUTION");
+  });
+
+  it("allows only 30 minutes when on site", async () => {
+    assert.equal(verdictOf(await run({ ...base, commuteMinutes: 40 })), "CAUTION");
+    assert.equal(verdictOf(await run({ ...base, commuteMinutes: 28 })), "OK");
+  });
+
+  it("treats hybrid with 4 or more office days as on site", async () => {
+    const text = await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 4, commuteMinutes: 40 });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /30 min limit/);
+  });
+
+  it("gives a bonus for a short commute", async () => {
+    const text = await run({ ...base, commuteMinutes: 12 });
+    assert.match(text, /Good signs:[\s\S]*\[commute\]/);
+  });
+
+  it("ignores the commute when remote", async () => {
+    const text = await run({ ...cleanPlacement, commuteMinutes: 300 });
+    assert.ok(!text.includes("[commute]"));
+  });
+
+  it("can skip instead of warn when configured", async () => {
+    const text = await run({ ...base, commuteMinutes: 90 }, { commute: { overLimit: "skip" } });
+    assert.equal(verdictOf(text), "SKIP");
+  });
+
+  it("asks for the commute and names the home postcode from the rules file", async () => {
+    const text = await run(base, { homePostcode: "AB1 2CD" });
+    assert.match(text, /To check:[\s\S]*\[commute\][^\n]*AB1 2CD/);
+  });
+
+  it("asks for the work pattern when it is unknown", async () => {
+    const text = await run({ ...cleanPlacement, workMode: "unknown" });
+    assert.match(text, /\[work-mode\]/);
+  });
+
+  it("assumes on site for part-time jobs without a stated pattern", async () => {
+    const text = await run({ ...cleanPartTime, workMode: "unknown", commuteMinutes: 45 });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /assuming on site/);
+  });
+
+  it("warns about missing relocation support unless the job is within commuting range", async () => {
+    const far = await run({ ...cleanPlacement, workMode: "onsite", relocationSupport: "no" });
+    assert.match(far, /\[relocation\]/);
+    const near = await run({ ...cleanPlacement, workMode: "onsite", relocationSupport: "no", commuteMinutes: 20 });
+    assert.ok(!near.includes("[relocation]"));
+  });
+});
+
+describe("check_red_flags: pay", () => {
+  it("skips a part-time job below the minimum wage", async () => {
+    const text = await run({ ...cleanPartTime, hourlyPayGbp: 11 });
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /\[min-wage\][^\n]*£11\.00\/hour is below £12\.71\/hour/);
+  });
+
+  it("accepts a part-time job at the minimum wage", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPartTime, hourlyPayGbp: 12.71 })), "OK");
+  });
+
+  it("uses the April 2027 rate for a job starting after it", async () => {
+    const text = await run({ ...cleanPartTime, hourlyPayGbp: 13, startDate: "2027-06-01" });
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /£13\.21\/hour/);
+  });
+
+  it("uses the 18-20 band when the rules file says so", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPartTime, hourlyPayGbp: 11 }, { ageBand: "18-20" })), "OK");
+  });
+
+  it("lets the rules file override the minimum", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPartTime, hourlyPayGbp: 11.9 }, { minHourlyWageGbp: 12 })), "SKIP");
+  });
+
+  it("converts an annual placement salary and mentions the placement exemption", async () => {
+    const text = await run({ ...cleanPlacement, hourlyPayGbp: undefined, annualSalaryGbp: 22000, hoursPerWeek: 37.5 });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /£11\.28\/hour/);
+    assert.match(text, /exempt from the minimum wage/);
+  });
+
+  it("states the hours it assumed when converting a salary", async () => {
+    const text = await run({ ...cleanPlacement, hourlyPayGbp: undefined, annualSalaryGbp: 20000 });
+    assert.match(text, /assuming 37\.5h\/week/);
+  });
+
+  it("does not offer the placement exemption to an internship", async () => {
+    const text = await run({ ...cleanPlacement, kind: "internship", hourlyPayGbp: 9 });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /does not cover internships/);
+  });
+
+  it("flags unknown pay and quotes the legal minimum", async () => {
+    const text = await run({ ...cleanPlacement, hourlyPayGbp: undefined });
+    assert.match(text, /To check:[\s\S]*\[pay\][^\n]*£12\.71/);
+  });
+});
+
+describe("check_red_flags: classes", () => {
+  it("warns about fixed weekday daytime shifts", async () => {
+    const text = await run({ ...cleanPartTime, fixedWeekdayDaytimeShifts: true });
+    assert.equal(verdictOf(text), "CAUTION");
+    assert.match(text, /\[class-clash\]/);
+  });
+});

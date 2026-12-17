@@ -1,0 +1,78 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod/v4";
+import { matchProfile } from "../profile/match.ts";
+import { renderBullet, neverClaimLines, renderWarnings } from "../profile/render.ts";
+import { guard, type Deps, type Outcome } from "./shared.ts";
+
+export const matchProfileInput = z.object({
+  keywords: z
+    .array(z.string().min(1))
+    .min(1)
+    .max(60)
+    .describe(
+      'Skills, tools and requirements taken from the job posting, as written there (for example ["Python", "SQL", "Power BI", "stakeholder communication"]). Add common variants separately'
+    ),
+  maxItems: z.number().int().min(1).max(15).default(6).describe("How many best-matching items to return"),
+  bulletsPerItem: z.number().int().min(1).max(8).default(3).describe("How many matching bullets to show per item"),
+});
+
+export async function runMatchProfile(deps: Deps, raw: z.input<typeof matchProfileInput>): Promise<Outcome> {
+  const input = matchProfileInput.parse(raw);
+  const { profile, source } = await deps.loadProfile();
+  const r = matchProfile(profile, input.keywords, { maxItems: input.maxItems, bulletsPerItem: input.bulletsPerItem });
+
+  const lines = [
+    `Profile match for ${r.keywords.length} keyword(s) (source: ${source})`,
+    `Evidence found for ${r.found.length} of ${r.keywords.length}.`,
+  ];
+
+  if (r.gaps.length > 0) {
+    lines.push(
+      "",
+      `No evidence in the profile for: ${r.gaps.join(", ")}`,
+      "  -> Do not claim these. Leave them out, or mention them only if the user confirms they are true.",
+    );
+  }
+  if (r.listedOnly.length > 0) {
+    lines.push(
+      "",
+      `Only listed as a skill, with no project or job behind it: ${r.listedOnly.join(", ")}`,
+      "  -> Mention briefly if at all; do not build a claim around them.",
+    );
+  }
+
+  if (r.items.length === 0) {
+    lines.push("", "No experience, education or project item matches these keywords.");
+  } else {
+    lines.push("", "Best-matching items:");
+    r.items.forEach((m, i) => {
+      const parts = [m.item.title, m.item.org, m.item.dates].filter(Boolean).join(" | ");
+      lines.push(`${i + 1}. [${m.section}] ${parts}`, `   covers: ${m.covers.join(", ")} (${m.covers.length})`);
+      if (m.bullets.length === 0) lines.push("   (matched on the title or organisation only)");
+      for (const b of m.bullets) lines.push(`   ${renderBullet(b.bullet)}   <- ${b.matched.join(", ")}`);
+    });
+  }
+
+  if (r.listed.length > 0) {
+    lines.push("", "Matching lines in lists:");
+    for (const l of r.listed) lines.push(`  - [${l.section}] ${l.text}   <- ${l.matched.join(", ")}`);
+  }
+
+  const never = neverClaimLines(profile);
+  if (never.length > 0) lines.push("", "Never claim:", ...never.map((n) => `  - ${n}`));
+  const warnings = renderWarnings(profile.warnings, 3);
+  if (warnings.length > 0) lines.push("", ...warnings, "  (run get_profile to see all)");
+  return { ok: true, text: lines.join("\n") };
+}
+
+export function registerMatchProfile(server: McpServer, deps: Deps): void {
+  server.registerTool(
+    "match_profile",
+    {
+      description:
+        "Read-only. Rank the user's master-profile items against keywords from a job posting and list the keywords with NO evidence in the profile (gaps). Use it before tailoring a CV or cover letter: lead with the best-matching items and never claim a gap.",
+      inputSchema: matchProfileInput,
+    },
+    (input) => guard(() => runMatchProfile(deps, input))
+  );
+}
