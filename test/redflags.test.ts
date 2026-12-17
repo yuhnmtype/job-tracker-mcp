@@ -98,14 +98,22 @@ describe("check_red_flags: kind of role and fit", () => {
     assert.equal(verdictOf(await run({ ...cleanPlacement, kind: "graduate-or-permanent" })), "SKIP");
   });
 
-  it("accepts a 6-month placement and a summer internship, with a note", async () => {
+  it("treats a 6-month placement or an internship as a fallback: CAUTION, never SKIP", async () => {
     const short = await run({ ...cleanPlacement, durationMonths: 6 });
-    assert.equal(verdictOf(short), "OK");
-    assert.match(short, /\[short-placement\]/);
+    assert.equal(verdictOf(short), "CAUTION");
+    assert.match(short, /\[short-placement\][^\n]*fallback/);
 
     const intern = await run({ ...cleanPlacement, kind: "internship", durationMonths: 3 });
-    assert.equal(verdictOf(intern), "OK");
+    assert.equal(verdictOf(intern), "CAUTION");
     assert.match(intern, /\[internship\]/);
+
+    assert.equal(verdictOf(await run({ ...cleanPlacement, durationMonths: 12 })), "OK", "a full year stays OK");
+  });
+
+  it("keeps short placements OK when the rules file says note", async () => {
+    const short = await run({ ...cleanPlacement, durationMonths: 6 }, { shortPlacement: "note" });
+    assert.equal(verdictOf(short), "OK");
+    assert.match(short, /\[short-placement\]/);
   });
 
   it("scores role fit", async () => {

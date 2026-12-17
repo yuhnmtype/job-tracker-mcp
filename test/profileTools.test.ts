@@ -145,9 +145,30 @@ describe("match_profile", () => {
     assert.match(one, /BSc Computer Science/);
     assert.ok(!one.includes("Football Stats Explorer"));
 
-    const few = (await match({ keywords: ["data"], bulletsPerItem: 1 })).text;
-    assert.match(few, /Cleaned and validated/);
+    const few = (await match({ keywords: ["python", "Power BI"], bulletsPerItem: 1 })).text;
+    assert.match(few, /Cleaned and validated/, "ties keep profile order");
     assert.ok(!few.includes("Built weekly dashboards"));
+  });
+
+  it("never credits a bullet with keywords that only the heading states", async () => {
+    const profile = [
+      "## Projects",
+      "### Transfer Model | Python, SQL | 2026 #python #sql",
+      "- Cross-checked finance figures against filed accounts #data-quality",
+      "- Wrote 500 tests with pytest #pytest",
+    ].join("\n");
+    const t = (await match({ keywords: ["Python", "SQL", "pytest"] }, profile)).text;
+    assert.match(t, /covers: Python, SQL, pytest \(3\)/);
+    assert.match(t, /heading only \(title, organisation, stack or item tags\): Python, SQL/);
+    assert.match(t, /Wrote 500 tests with pytest #pytest {3}<- pytest$/m);
+    assert.ok(!/Cross-checked[^\n]*<-/.test(t), "a bullet that names no keyword is not shown as evidence");
+  });
+
+  it("still finds evidence when only the heading matches", async () => {
+    const t = (await match({ keywords: ["Java"] }, "## Projects\n### Arena | Java | 2025\n- Built a battle engine #algorithms")).text;
+    assert.match(t, /Evidence found for 1 of 1/);
+    assert.match(t, /heading only[^\n]*: Java/);
+    assert.match(t, /no bullet states any of these keywords/);
   });
 
   it("mentions profile warnings briefly", async () => {

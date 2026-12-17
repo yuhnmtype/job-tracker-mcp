@@ -143,12 +143,16 @@ export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation 
       add("warn", "role-type", "This does not clearly look like a placement or internship. Confirm what it is.");
     } else if (facts.kind === "placement" && facts.durationMonths !== undefined && facts.durationMonths < 12) {
       add(
-        "note",
+        rules.shortPlacement,
         "short-placement",
-        `A ${facts.durationMonths}-month placement is shorter than a full year. Your rules allow it, but check with your placement team whether it meets your course's placement requirement.`
+        `A ${facts.durationMonths}-month placement is shorter than a full year: treat it as a fallback, and check with your placement team whether it meets your course's placement requirement.`
       );
     } else if (facts.kind === "internship") {
-      add("note", "internship", "Internship: check its dates against your 2027/28 placement year and your course calendar.");
+      add(
+        rules.shortPlacement,
+        "internship",
+        "Internship, not a full placement year: treat it as a fallback, and check its dates against your placement year and course calendar."
+      );
     }
   } else if (partTime && facts.kind !== "part-time") {
     add("warn", "role-type", "This does not look like a part-time role.");

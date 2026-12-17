@@ -48,7 +48,13 @@ export async function runMatchProfile(deps: Deps, raw: z.input<typeof matchProfi
     r.items.forEach((m, i) => {
       const parts = [m.item.title, m.item.org, m.item.dates].filter(Boolean).join(" | ");
       lines.push(`${i + 1}. [${m.section}] ${parts}`, `   covers: ${m.covers.join(", ")} (${m.covers.length})`);
-      if (m.bullets.length === 0) lines.push("   (matched on the title or organisation only)");
+      if (m.headingOnly.length > 0) {
+        lines.push(
+          `   heading only (title, organisation, stack or item tags): ${m.headingOnly.join(", ")}`,
+          "   -> True for the item as a whole, but no bullet says what was done with it. Do not attach it to a specific bullet."
+        );
+      }
+      if (m.bullets.length === 0) lines.push("   (no bullet states any of these keywords)");
       for (const b of m.bullets) lines.push(`   ${renderBullet(b.bullet)}   <- ${b.matched.join(", ")}`);
     });
   }

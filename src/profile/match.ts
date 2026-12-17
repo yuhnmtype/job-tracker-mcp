@@ -24,8 +24,10 @@ export interface BulletMatch {
 export interface ItemMatch {
   section: string;
   item: Item;
-  /** Keywords this item gives evidence for. */
+  /** Keywords this item gives evidence for (heading or bullets). */
   covers: string[];
+  /** Keywords matched only by the heading (title, organisation or stack, or the heading's tags), not by a bullet. */
+  headingOnly: string[];
   /** Best-matching bullets first. */
   bullets: BulletMatch[];
 }
@@ -84,24 +86,33 @@ export function matchProfile(
     for (const item of s.items) {
       const covers = new Set<string>();
       const header = [item.title, item.org ?? ""].join(" ");
-      for (const k of keywords) if (keywordMatches(k, item.tags, header)) covers.add(k);
+      const headingHits = new Set(keywords.filter((k) => keywordMatches(k, item.tags, header)));
+      headingHits.forEach((k) => covers.add(k));
 
+      // A bullet only counts as evidence for the keywords it states itself (its own words or tags).
+      // Heading tags and the tech stack belong to the item, not to every bullet under it.
+      const bulletHits = new Set<string>();
       const bullets: BulletMatch[] = item.bullets.map((bullet) => {
-        const matched = keywords.filter((k) => keywordMatches(k, [...bullet.tags, ...item.tags], bullet.text));
-        matched.forEach((k) => covers.add(k));
+        const matched = keywords.filter((k) => keywordMatches(k, bullet.tags, bullet.text));
+        matched.forEach((k) => {
+          covers.add(k);
+          bulletHits.add(k);
+        });
         return { bullet, matched };
       });
       if (covers.size === 0) continue;
 
       covers.forEach((k) => itemEvidence.add(k));
-      const weight = bullets.reduce((sum, b) => sum + b.matched.length, 0);
+      const headingOnly = keywords.filter((k) => headingHits.has(k) && !bulletHits.has(k));
+      // Bullet evidence counts per bullet; a heading-only keyword counts once.
+      const weight = bullets.reduce((sum, b) => sum + b.matched.length, 0) + headingOnly.length;
       const best = bullets
         .map((b, idx) => ({ ...b, idx }))
         .filter((b) => b.matched.length > 0)
         .sort((a, b) => b.matched.length - a.matched.length || a.idx - b.idx)
         .slice(0, opts.bulletsPerItem)
         .map(({ bullet, matched }) => ({ bullet, matched }));
-      items.push({ section: s.name, item, covers: keywords.filter((k) => covers.has(k)), bullets: best, order: order++, weight });
+      items.push({ section: s.name, item, covers: keywords.filter((k) => covers.has(k)), headingOnly, bullets: best, order: order++, weight });
     }
   }
 

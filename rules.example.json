@@ -3,6 +3,7 @@
   "needsVisaSponsorship": true,
   "ukResidencyYears": 0,
   "hasUkDrivingLicence": false,
+  "shortPlacement": "warn",
   "ageBand": "21+",
   "partTime": {
     "maxHoursPerWeek": 20,

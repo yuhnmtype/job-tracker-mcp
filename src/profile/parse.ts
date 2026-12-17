@@ -6,6 +6,11 @@
  *   ### Title | Organisation | Dates #optional #item-tags
  *   - Achievement written as a fact #tag #another-tag
  *
+ * After the title, heading parts are recognised by content, not position: a part with a year or
+ * "present" is the dates, a part that looks like a URL is the link, the first other part is the
+ * organisation and any further parts are the location. So "Title | Org | Remote | Jun 2026 - Now"
+ * and "Title | Tech stack | Oct 2026 - present | github.com/x/y" both parse correctly.
+ *
  * Tags go at the END of a line. Everything else is free text.
  */
 export interface Bullet {
@@ -19,6 +24,10 @@ export interface Item {
   title: string;
   org?: string;
   dates?: string;
+  /** Extra heading part(s) that are neither dates nor a link, e.g. "Remote, Vietnam". */
+  location?: string;
+  /** A heading part that looks like a URL, e.g. "github.com/user/repo". */
+  link?: string;
   /** Tags written on the heading line; they apply to every bullet of the item. */
   tags: string[];
   bullets: Bullet[];
@@ -50,6 +59,25 @@ export const isContact = (s: Section): boolean => s.key.startsWith("contact");
 export const isNeverClaim = (s: Section): boolean => ["neverclaim", "donotclaim", "dontclaim"].includes(s.key);
 
 /** Split trailing #tags off a line. "Ranked #1" and "C#" are not tags: a tag must start with a letter and follow a space. */
+const LINK = /^(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i;
+const DATE = /\b(?:19|20)\d{2}\b|\b(?:present|now|current|ongoing)\b/i;
+
+/** Split an item heading ("Title | part | part ...") into its fields by what each part looks like. */
+export function splitHeading(heading: string): Pick<Item, "title" | "org" | "dates" | "location" | "link"> {
+  const [title = "", ...rest] = heading.split("|").map((p) => p.trim());
+  const parts = rest.filter(Boolean);
+  const link = parts.find((p) => LINK.test(p));
+  const dates = parts.find((p) => p !== link && DATE.test(p));
+  const others = parts.filter((p) => p !== link && p !== dates);
+  return {
+    title,
+    org: others[0] || undefined,
+    dates: dates || undefined,
+    location: others.slice(1).join(", ") || undefined,
+    link: link || undefined,
+  };
+}
+
 export function splitTags(raw: string): { text: string; tags: string[] } {
   const m = TAG_TAIL.exec(raw);
   if (!m) return { text: raw.trim(), tags: [] };
@@ -65,7 +93,7 @@ export function parseProfile(text: string): Profile {
   const sections: Section[] = [];
   const warnings: string[] = [];
   const placeholderLines: number[] = [];
-  const ignoredLines: number[] = [];
+  const ignoredLines: { line: number; section?: string }[] = [];
   let section: Section | null = null;
   let item: Item | null = null;
 
@@ -85,12 +113,12 @@ export function parseProfile(text: string): Profile {
       // document title: ignored
     } else if ((m = /^###\s+(.+)$/.exec(line))) {
       const { text: heading, tags } = splitTags(m[1]!);
-      const [title = "", org, dates] = heading.split("|").map((p) => p.trim());
+      const fields = splitHeading(heading);
       if (!section) {
-        warnings.push(`Item "${title}" (line ${lineNo}) is above the first "## Section" and was ignored.`);
+        warnings.push(`Item "${fields.title}" (line ${lineNo}) is above the first "## Section" and was ignored.`);
         item = null;
       } else {
-        item = { title, org: org || undefined, dates: dates || undefined, tags, bullets: [], line: lineNo };
+        item = { ...fields, tags, bullets: [], line: lineNo };
         section.items.push(item);
       }
     } else if ((m = /^[-*]\s+(.+)$/.exec(line))) {
@@ -101,7 +129,7 @@ export function parseProfile(text: string): Profile {
       else if (section) section.loose.push(bullet);
       else warnings.push(`Line ${lineNo} is above the first "## Section" and was ignored.`);
     } else {
-      ignoredLines.push(lineNo);
+      ignoredLines.push({ line: lineNo, section: section?.name });
     }
   }
 
@@ -112,7 +140,14 @@ export function parseProfile(text: string): Profile {
     if (missing.length) warnings.push(`No section found for: ${missing.join(", ")} (expected Education, Experience, Projects, Skills).`);
   }
   if (ignoredLines.length) {
-    warnings.push(`Line(s) ${ignoredLines.slice(0, 8).join(", ")} are not headings or "- " bullets, so they were ignored.`);
+    const nums = ignoredLines.map((l) => l.line);
+    const shown = nums.length > 20 ? `${nums.slice(0, 20).join(", ")} and ${nums.length - 20} more` : nums.join(", ");
+    const where = [...new Set(ignoredLines.map((l) => l.section).filter(Boolean))];
+    warnings.push(
+      `${nums.length} line(s) are not headings or "- " bullets, so they were ignored: line(s) ${shown}` +
+        (where.length ? ` (in ${where.join(", ")})` : "") +
+        `. Start each fact with "- " to keep it.`
+    );
   }
   if (placeholderLines.length) {
     warnings.push(`Placeholder text (TODO, TBD, XXX or <...>) is still on line(s) ${placeholderLines.slice(0, 8).join(", ")}.`);

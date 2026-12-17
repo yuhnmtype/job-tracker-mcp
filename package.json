@@ -1,6 +1,6 @@
 {
   "name": "job-tracker-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "MCP server for managing a job-application tracker in Google Sheets",
   "scripts": {
     "test": "node scripts/run-tests.mjs",

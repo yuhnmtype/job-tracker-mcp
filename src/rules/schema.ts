@@ -17,6 +17,12 @@ export const rulesSchema = z.strictObject({
 
   hasUkDrivingLicence: z.boolean().default(false),
 
+  /**
+   * Placement search: what a placement shorter than 12 months, or an internship, does.
+   * "warn" gives CAUTION (a fallback, not a substitute for a full placement year); "note" keeps it OK.
+   */
+  shortPlacement: z.enum(["warn", "note"]).default("warn"),
+
   /** Picks the National Minimum Wage band. */
   ageBand: z.enum(["21+", "18-20", "under-18"]).default("21+"),
 

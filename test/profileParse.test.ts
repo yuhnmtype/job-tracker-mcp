@@ -6,7 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { keywordInText, normKw } from "../src/profile/match.ts";
 import { defaultProfilePath, loadProfile } from "../src/profile/load.ts";
-import { parseProfile, splitTags } from "../src/profile/parse.ts";
+import { parseProfile, splitHeading, splitTags } from "../src/profile/parse.ts";
 import { SAMPLE_PROFILE } from "./fixtures/sampleTracker.ts";
 
 describe("parseProfile: structure", () => {
@@ -51,6 +51,34 @@ describe("parseProfile: structure", () => {
   });
 });
 
+describe("item headings", () => {
+  it("finds dates, link and location by content, not position", () => {
+    assert.deepEqual(splitHeading("Data Analyst | QGR | Remote, Vietnam | Jun 2026 - Sep 2026"), {
+      title: "Data Analyst", org: "QGR", dates: "Jun 2026 - Sep 2026", location: "Remote, Vietnam", link: undefined,
+    });
+    assert.deepEqual(splitHeading("Transfer AI | Python, SQL | Oct 2026 - present | github.com/user/transfer-ai"), {
+      title: "Transfer AI", org: "Python, SQL", dates: "Oct 2026 - present", location: undefined, link: "github.com/user/transfer-ai",
+    });
+  });
+
+  it("does not take a link or a place for dates", () => {
+    const h = splitHeading("Arena | Java | github.com/user/arena");
+    assert.equal(h.dates, undefined);
+    assert.equal(h.link, "github.com/user/arena");
+    assert.equal(splitHeading("Assistant | Shop | Hybrid, Ho Chi Minh City").dates, undefined);
+  });
+
+  it("keeps the classic Title | Org | Dates form", () => {
+    assert.deepEqual(splitHeading("BSc CS | Example University | 2026 - 2030"), {
+      title: "BSc CS", org: "Example University", dates: "2026 - 2030", location: undefined, link: undefined,
+    });
+  });
+
+  it("warns about a job with a location but no dates", () => {
+    assert.ok(parseProfile("## Experience\n### Intern | Acme | Remote\n- Did a thing #x").warnings.some((w) => /"Intern".*has no dates/.test(w)));
+  });
+});
+
 describe("splitTags", () => {
   it("takes tags only from the end of a line", () => {
     assert.deepEqual(splitTags("Ranked #1 in class"), { text: "Ranked #1 in class", tags: [] });
@@ -89,7 +117,7 @@ describe("parseProfile: warnings", () => {
   });
 
   it("flags stray paragraphs, orphan bullets and orphan items", () => {
-    assert.ok(has("## Skills\nJust a sentence\n- Python #python", /Line\(s\) 2 are not headings/));
+    assert.ok(has("## Skills\nJust a sentence\n- Python #python", /1 line\(s\) are not headings[^]*line\(s\) 2 \(in Skills\)[^]*Start each fact with "- "/));
     assert.ok(has("- orphan\n## Skills\n- x", /Line 1 is above the first/));
     assert.ok(has("### Floating | x\n## Skills", /Item "Floating" \(line 1\) is above the first/));
   });

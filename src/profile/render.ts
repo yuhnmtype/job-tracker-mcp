@@ -6,7 +6,7 @@ export function renderBullet(b: Bullet): string {
 }
 
 export function renderItemHeading(item: Item): string {
-  const parts = [item.title, item.org, item.dates].filter(Boolean).join(" | ");
+  const parts = [item.title, item.org, item.location, item.dates, item.link].filter(Boolean).join(" | ");
   return `### ${parts}${item.tags.length ? ` ${item.tags.map((t) => `#${t}`).join(" ")}` : ""}`;
 }
 
