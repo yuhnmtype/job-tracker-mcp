@@ -15,7 +15,7 @@ export const factsSchema = z.object({
   role: z.string().optional(),
   kind: z
     .enum(["placement", "internship", "part-time", "fixed-term-contract", "graduate-or-permanent", "other"])
-    .describe("What the posting actually is. A 6-month placement or a summer internship is fine for the placement search"),
+    .describe("What the posting actually is. A placement under 12 months or an internship is allowed in the placement search but flagged as a fallback (CAUTION by default, see the shortPlacement rule)"),
   durationMonths: z.number().positive().optional().describe("Length of a placement or internship in months, only if stated"),
   startDate: z
     .string()
@@ -112,6 +112,9 @@ export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation 
     if (facts.sponsorship === "unknown" && facts.considersGraduateVisa === "unknown") {
       add("check", "visa", "The posting does not say whether it sponsors visas or accepts Graduate Visa holders. Check before investing time.");
     }
+  } else if (placement && facts.sponsorship === "not_offered") {
+    // Say why a stated "no sponsorship" did not count, so a silent pass is not mistaken for a missed rule.
+    add("note", "visa-sponsorship", "No visa sponsorship offered: not a problem, because your rules say you only need the right to work.");
   }
 
   // 2. UK residency and security vetting

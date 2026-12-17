@@ -162,7 +162,7 @@ Every field has a default and unknown keys are rejected, so a typo is reported i
 
 | Rule | Behaviour |
 |---|---|
-| Visa sponsorship / Graduate Visa not accepted | skip (placement search only) |
+| Visa sponsorship / Graduate Visa not accepted | skip (placement search only). With `needsVisaSponsorship: false` a note says why it did not count |
 | More years of UK residency required than you have | skip |
 | Security vetting required | warning |
 | UK driving licence required and you have none | skip |

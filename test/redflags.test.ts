@@ -61,6 +61,7 @@ describe("check_red_flags: visa, residency, vetting, licence", () => {
   it("ignores the visa rule when the rules file says no sponsorship is needed", async () => {
     const text = await run({ ...cleanPlacement, sponsorship: "not_offered" }, { needsVisaSponsorship: false });
     assert.equal(verdictOf(text), "OK");
+    assert.match(text, /Notes:[\s\S]*\[visa-sponsorship\] No visa sponsorship offered: not a problem/);
   });
 
   it("does not apply the sponsorship rule to part-time searches", async () => {
