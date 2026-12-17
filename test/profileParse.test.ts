@@ -170,6 +170,13 @@ describe("loadProfile", () => {
     assert.equal(profile.sections.length, 6);
   });
 
+  it("reads a file saved with a UTF-8 byte-order mark", async () => {
+    const path = join(dir, "bom.md");
+    await writeFile(path, "\uFEFF## Skills\n- Python #python\n");
+    const { profile } = await loadProfile(path);
+    assert.equal(profile.sections[0]!.name, "Skills");
+  });
+
   it("rejects a file without sections", async () => {
     const path = join(dir, "empty.md");
     await writeFile(path, "just some text\n");

@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.4.2.** Seven tools, 142 tests, CI on Ubuntu and Windows. `add_application` and `list_followups` have been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.4.2.** Seven tools, 144 tests, CI on Ubuntu and Windows. `add_application` and `list_followups` have been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -95,7 +95,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 142 unit tests, no Google account needed
+npm test            # 144 unit tests, no Google account needed
 npm run typecheck
 ```
 

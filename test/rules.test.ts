@@ -41,6 +41,13 @@ describe("loadRules", () => {
     await assert.rejects(() => loadRules(path), /not valid JSON/);
   });
 
+  it("accepts a file saved with a UTF-8 byte-order mark (Windows PowerShell)", async () => {
+    const path = join(dir, "bom.json");
+    await writeFile(path, "\uFEFF" + JSON.stringify({ homePostcode: "AB1 2CD" }));
+    const { rules } = await loadRules(path);
+    assert.equal(rules.homePostcode, "AB1 2CD");
+  });
+
   it("rejects unknown keys, so typos are not silently ignored", async () => {
     const path = join(dir, "typo.json");
     await writeFile(path, JSON.stringify({ hasDrivingLicence: true }));

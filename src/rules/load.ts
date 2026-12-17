@@ -20,7 +20,8 @@ export function defaultRulesPath(env: NodeJS.ProcessEnv = process.env): string {
 export async function loadRules(path: string = defaultRulesPath()): Promise<LoadedRules> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    // Strip a UTF-8 byte-order mark: Windows PowerShell 5.1 adds one with Set-Content -Encoding utf8.
+    text = (await readFile(path, "utf8")).replace(/^\uFEFF/, "");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       return { rules: defaultRules(), source: `built-in defaults (no rules file at ${path})` };
