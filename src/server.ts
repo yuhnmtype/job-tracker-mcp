@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { registerAddApplication } from "./tools/addApplication.ts";
 import { registerCheckRedFlags } from "./tools/checkRedFlags.ts";
 import { registerGetProfile } from "./tools/getProfile.ts";
+import { registerListApplications } from "./tools/listApplications.ts";
 import { registerListFollowups } from "./tools/listFollowups.ts";
 import { registerMatchProfile } from "./tools/matchProfile.ts";
 import { registerMarkApplied } from "./tools/markApplied.ts";
@@ -9,7 +10,7 @@ import { registerUpdateStatus } from "./tools/updateStatus.ts";
 import type { Deps } from "./tools/shared.ts";
 
 export function createServer(deps: Deps): McpServer {
-  const server = new McpServer({ name: "job-tracker", version: "0.4.2" });
+  const server = new McpServer({ name: "job-tracker", version: "0.4.3" });
   registerGetProfile(server, deps);
   registerMatchProfile(server, deps);
   registerCheckRedFlags(server, deps);
@@ -17,5 +18,6 @@ export function createServer(deps: Deps): McpServer {
   registerMarkApplied(server, deps);
   registerUpdateStatus(server, deps);
   registerListFollowups(server, deps);
+  registerListApplications(server, deps);
   return server;
 }

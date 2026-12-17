@@ -81,4 +81,11 @@ describe("update_status", () => {
     assert.match(out.text, /dry run/);
     assert.deepEqual(await port.getValues("Full-time placement"), before);
   });
+
+  it("dry run shows the note before and after", async () => {
+    const { deps } = makeDeps();
+    const out = await runUpdateStatus(deps, { tab: "full-time", company: "Birchwood", note: "Chased by email.", noteMode: "append", dryRun: true });
+    assert.match(out.text, /Note before: "Assessment done\."/);
+    assert.match(out.text, /Note after: {2}"Assessment done\. Chased by email\."/);
+  });
 });

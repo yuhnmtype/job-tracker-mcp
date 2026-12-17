@@ -67,6 +67,12 @@ describe("add_application", () => {
     assert.deepEqual(await port.getValues("Part-time"), before);
   });
 
+  it("dry run shows the exact cells it would write", async () => {
+    const { deps } = makeDeps();
+    const out = await runAddApplication(deps, { tab: "full-time", company: "Hotel Co", role: "Data Placement", notes: "Applied on the portal.", dryRun: true });
+    assert.match(out.text, /Company: Hotel Co\n  Role: Data Placement\n  Applied: 09 Nov\n  Status: Waiting\n  Note: "Applied on the portal\."\n  Date: \(empty\)/);
+  });
+
   it("escapes values that would be read as formulas", async () => {
     const { deps, port } = makeDeps();
     await runAddApplication(deps, { tab: "part-time", company: "Iris Retail", role: "Assistant", notes: "=HYPERLINK(1)" });

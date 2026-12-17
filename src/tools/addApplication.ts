@@ -4,7 +4,7 @@ import { sanitizeCell } from "../sheets/port.ts";
 import { formatSheetDate } from "../tracker/dates.ts";
 import { syncOverview } from "../tracker/overview.ts";
 import { buildRow, colLetter, normalise, parseTab, parseWatching, STATUSES } from "../tracker/parse.ts";
-import { guard, tabSchema, type Deps, type Outcome } from "./shared.ts";
+import { describeRow, guard, tabSchema, type Deps, type Outcome, type RowFields } from "./shared.ts";
 
 export const addApplicationInput = z.object({
   tab: tabSchema,
@@ -40,14 +40,15 @@ export async function runAddApplication(deps: Deps, raw: z.input<typeof addAppli
   }
 
   const applied = formatSheetDate(input.applied ?? deps.today());
-  const row = buildRow(parsed.columns, {
+  const fields: RowFields = {
     company: sanitizeCell(input.company),
     role: sanitizeCell(input.role),
     applied,
     status: input.status,
     notes: sanitizeCell(input.notes ?? ""),
     date: sanitizeCell(input.date ?? ""),
-  });
+  };
+  const row = buildRow(parsed.columns, fields);
   const newRow = parsed.lastAppRow + 1;
   const warning =
     (sameCompany.length
@@ -62,7 +63,7 @@ export async function runAddApplication(deps: Deps, raw: z.input<typeof addAppli
   if (input.dryRun) {
     return {
       ok: true,
-      text: `[dry run] Would insert at row ${newRow} of "${tab}": ${input.company} | ${input.role} | ${applied} | ${input.status}.${warning}`,
+      text: `[dry run] Would insert at row ${newRow} of "${tab}": ${input.company} | ${input.role} | ${applied} | ${input.status}.${warning}\nCells as they would be written:\n${describeRow(fields)}`,
     };
   }
 

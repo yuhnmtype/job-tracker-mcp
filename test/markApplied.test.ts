@@ -39,7 +39,7 @@ describe("mark_applied", () => {
     assert.equal(added.sheetRow, 16);
     assert.equal(added.status, "Waiting");
     assert.equal(added.applied, "09 Nov");
-    assert.equal(added.notes, "Watch: nothing open yet.", "old note carried over");
+    assert.equal(added.notes, "Moved from watching on 09 Nov. Earlier note: Watch: nothing open yet.", "old note kept, with when it moved");
 
     assert.equal(grid[16]?.length ?? 0, 0, "blank separator row survives");
     const watch = parseWatching(parsed, grid)!;
@@ -53,6 +53,14 @@ describe("mark_applied", () => {
     const value = (label: string) => parsed.overview.find((o) => o.label === label)?.value;
     assert.equal(value("Total"), "6");
     assert.equal(value("Waiting"), "4");
+  });
+
+  it("dry run shows the exact cells it would write", async () => {
+    const { deps } = makeDeps();
+    const out = await runMarkApplied(deps, { company: "Foxtrot", dryRun: true });
+    assert.match(out.text, /Cells as they would be written:/);
+    assert.match(out.text, /Note: "Moved from watching on 09 Nov\. Earlier note: Watch: nothing open yet\."/);
+    assert.match(out.text, /Date: \(empty\)/);
   });
 
   it("merges a new note with the old one", async () => {

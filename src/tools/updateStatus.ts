@@ -50,10 +50,12 @@ export async function runUpdateStatus(deps: Deps, raw: z.input<typeof updateStat
     changes.push(`status ${app.status || "(empty)"} -> ${input.status}`);
     writes.push({ col: parsed.columns.status, value: input.status });
   }
+  let noteAfter = "";
   if (input.note !== undefined) {
     const next = input.noteMode === "append" && app.notes ? `${app.notes} ${input.note}` : input.note;
+    noteAfter = sanitizeCell(next);
     changes.push(input.noteMode === "append" ? "note appended" : "note replaced");
-    writes.push({ col: parsed.columns.notes, value: sanitizeCell(next) });
+    writes.push({ col: parsed.columns.notes, value: noteAfter });
   }
   if (input.date !== undefined) {
     const next = input.date ?? "";
@@ -63,7 +65,14 @@ export async function runUpdateStatus(deps: Deps, raw: z.input<typeof updateStat
 
   const label = `${app.company} / ${app.role} (row ${app.sheetRow})`;
   if (changes.length === 0) return { ok: true, text: `No change needed for ${label}: already up to date.` };
-  if (input.dryRun) return { ok: true, text: `[dry run] ${label}: ${changes.join("; ")}.` };
+  if (input.dryRun) {
+    const after: string[] = [];
+    if (input.note !== undefined) {
+      after.push(`  Note before: ${app.notes ? `"${app.notes}"` : "(empty)"}`);
+      after.push(`  Note after:  ${noteAfter ? `"${noteAfter}"` : "(empty)"}`);
+    }
+    return { ok: true, text: `[dry run] ${label}: ${changes.join("; ")}.` + (after.length ? `\n${after.join("\n")}` : "") };
+  }
 
   for (const w of writes) {
     await deps.port.updateRange(tab, `${colLetter(w.col)}${app.sheetRow}`, [[w.value]]);

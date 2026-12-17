@@ -39,3 +39,26 @@ export async function guard(fn: () => Promise<Outcome>): Promise<CallToolResult>
     return toResult({ ok: false, text: err instanceof Error ? err.message : String(err) });
   }
 }
+
+/** Cell values of one tracker row, as written to the sheet. */
+export interface RowFields {
+  company: string;
+  role: string;
+  applied: string;
+  status: string;
+  notes: string;
+  date: string;
+}
+
+/** Multi-line description of the exact cell text a write will produce, for dry-run previews. */
+export function describeRow(f: RowFields): string {
+  const show = (v: string) => (v ? v : "(empty)");
+  return [
+    `  Company: ${show(f.company)}`,
+    `  Role: ${show(f.role)}`,
+    `  Applied: ${show(f.applied)}`,
+    `  Status: ${show(f.status)}`,
+    `  Note: ${f.notes ? `"${f.notes}"` : "(empty)"}`,
+    `  Date: ${show(f.date)}`,
+  ].join("\n");
+}
