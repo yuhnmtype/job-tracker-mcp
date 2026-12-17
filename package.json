@@ -2,10 +2,6 @@
   "name": "job-tracker-mcp",
   "version": "0.4.1",
   "description": "MCP server for managing a job-application tracker in Google Sheets",
-  "main": "index.js",
-  "directories": {
-    "test": "test"
-  },
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "start": "tsx src/index.ts",
@@ -13,8 +9,8 @@
     "inspect": "npx @modelcontextprotocol/inspector npx tsx src/index.ts"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Nhat Huy",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
@@ -25,5 +21,9 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuhnmtype/job-tracker-mcp.git"
   }
 }
