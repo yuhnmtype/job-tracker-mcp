@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.4.4.** Eight tools, 154 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.5.0.** Nine tools, 177 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -60,6 +60,7 @@ Waiting for at least 7 days (3):
 | `update_status` | Finds one application by company and updates its status, note and/or date. Refuses without writing if the name matches zero or several rows. | yes |
 | `mark_applied` | Moves a company from the "watching" section into the applications block, keeps its note after "Moved from watching on <date>.", deletes the old row. Refuses rows marked `SKIP` (in the note or the Status column) unless `force: true`, and warns when the company already has an application with another role. | yes |
 | `check_red_flags` | Applies your personal rules (visa, UK residency, driving licence, role type, part-time hours, commute, minimum wage, class clashes) to one posting. Returns `SKIP`, `CAUTION` or `OK` with reasons. | no |
+| `rank_postings` | Compares up to 30 postings at once: your rules plus how well your profile covers the skills asked for. Returns a ranked table that explains every score. See [Ranking](#ranking). | no |
 | `get_profile` | Returns your master profile (the only facts a CV may use), filtered by section or tag. Contact details only on request; the "Never claim" list is always shown. | no |
 | `match_profile` | Ranks profile items against keywords from a posting and lists keywords with **no evidence**, so a CV leads with real strengths and never claims a gap. A bullet is only credited with keywords it states itself; a tech stack in the heading is reported separately. | no |
 | `list_followups` | Lists dates coming up or overdue, and `Waiting` applications with no news for N days. | no |
@@ -76,6 +77,7 @@ Claude (Code / desktop)
 job-tracker-mcp ── tools/          one file per tool, input validated with Zod
    │               redflags/       pure rules engine: facts + rules → verdict
    │               profile/        markdown profile parser and keyword matcher
+   │               rank/           pure ranking engine: verdict + fit → ordered list
    │               tracker/        sheet layout parser, dates, Overview sync
    ▼
 SheetsPort (interface)
@@ -96,7 +98,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 154 unit tests, no Google account needed
+npm test            # 177 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -153,7 +155,7 @@ Not applied yet / watching   <- optional section (ends at a blank row)
 ...anything else below is ignored
 ```
 
-Columns are found by header name, so their order can change. Statuses: `Action needed`, `Waiting`, `Interview`, `Offer`, `Rejected`. The first time a status without an Overview row is used, the server inserts that row inside the Overview block and changes nothing else. Formula cells in the Overview are left alone.
+Columns are found by header name, so their order can change. Statuses: `Action needed`, `Waiting`, `Interview`, `Offer`, `Rejected`. The first time a status without an Overview row is used, the server inserts that row inside the Overview block and changes nothing else. Formula cells in the Overview are left alone, but a write warns you when a formula's row range (such as `=COUNTA(A11:A41)`) stops before the last application, because Sheets does not widen it.
 
 ## Personal rules (private file)
 
@@ -180,6 +182,25 @@ Every field has a default and unknown keys are rejected, so a typo is reported i
 Minimum-wage rates are a table in `src/rules/wage.ts`, taken from [gov.uk](https://www.gov.uk/national-minimum-wage-rates) on 2026-11-09. They change every 1 April, so the table needs checking each spring.
 
 The tool does not read web pages. Claude fills in only the facts the posting states and leaves the rest `unknown`; anything unknown appears under "To check" instead of being guessed.
+
+## Ranking
+
+`rank_postings` answers "which of these should I apply to first?". In Claude Code, opened in this repo, `/rank` followed by links, pasted postings or screenshots does the reading and calls it.
+
+```
+fit   = sum(weight x credit) / sum(weight)      required skill = 2, nice to have = 1
+        credit: 1 with evidence in a bullet or heading, 0.5 if only in a skills list, 0 if none
+flags = 0.5 + 0.25 per good sign - 0.25 per warning - 0.10 per "worth negotiating" - 0.05 per "to check", kept within 0..1
+score = round(100 x (0.7 x fit + 0.3 x flags))
+```
+
+- `SKIP` postings and postings past their closing date are listed separately, not ranked.
+- `OK` always comes before `CAUTION`; the score orders postings within each. Postings with unknown fit (no keywords) come last in their group.
+- **The deadline is not in the score**: a near deadline must not lift a poor fit. It only breaks near-ties: scores within 5 points of the highest one in the group go soonest closing date first.
+- Required skills with no evidence in your profile are listed as gaps, never to be claimed.
+- Without a profile file it still ranks, by flags only, and says so.
+
+The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
 
 ## Master profile (private file)
 
@@ -225,6 +246,7 @@ src/
   rules/                rules schema, private-file loader, minimum-wage table
   redflags/             pure rules engine behind check_red_flags
   profile/              markdown profile parser, private-file loader, keyword matching
+  rank/                 pure ranking engine behind rank_postings
   tools/                one file per tool + shared helpers
 test/                   one test file per module, synthetic fixtures only
 ```
@@ -244,8 +266,8 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.4.2** (done): CI, safer profile parsing and matching, short placements flagged as a fallback, every write tool tested on a real sheet.
 - **v0.4.3** (done): `list_applications`, dry-run previews that show the exact cell text, clearer notes when a company moves from watching.
 - **v0.4.4** (done): fixes from running v0.4.3 on the real tracker: `SKIP` in the Status column is respected, date rows typed under the watching list are not read as companies, and a warning when moving a company that already has an application.
-- **v0.5**: `/rank`, one score combining `check_red_flags` and `match_profile`.
-- **v0.6**: `/apply`, a writer sub-agent and an independent reviewer sub-agent that rejects any claim not in the profile; export to `.docx`, PDF and plain text from one structured CV.
+- **v0.5** (done): `rank_postings` and the `/rank` command, one explained score combining `check_red_flags` and `match_profile`; a warning when an Overview formula stops short of the last application.
+- **v0.6** (next): `/apply`, a writer sub-agent and an independent reviewer sub-agent that rejects any claim not in the profile; export to `.docx`, PDF and plain text from one structured CV.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

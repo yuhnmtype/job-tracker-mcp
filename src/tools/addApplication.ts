@@ -75,8 +75,9 @@ export async function runAddApplication(deps: Deps, raw: z.input<typeof addAppli
     ok: true,
     text:
       `Added row ${newRow} in "${tab}": ${input.company} | ${input.role} | ${applied} | ${input.status}.` +
-      (overview.length ? ` Overview updated (${overview.join(", ")}).` : "") +
-      warning,
+      (overview.notes.length ? ` Overview updated (${overview.notes.join(", ")}).` : "") +
+      warning +
+      overview.warnings.map((w) => `\nWarning: ${w}`).join(""),
   };
 }
 

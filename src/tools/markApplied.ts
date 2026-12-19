@@ -113,7 +113,8 @@ export async function runMarkApplied(deps: Deps, raw: z.input<typeof markApplied
     ok: true,
     text:
       `Moved ${watched.company} from watching to applications (row ${newRow} of "${tab}"): ${summary}.${otherNote}` +
-      (overview.length ? ` Overview: ${overview.join(", ")}.` : ""),
+      (overview.notes.length ? ` Overview: ${overview.notes.join(", ")}.` : "") +
+      overview.warnings.map((w) => `\nWarning: ${w}`).join(""),
   };
 }
 

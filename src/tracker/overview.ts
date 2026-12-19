@@ -1,5 +1,5 @@
-import type { SheetsPort } from "../sheets/port.ts";
-import { parseTab, STATUSES, type OverviewEntry } from "./parse.ts";
+import { quoteTab, type SheetsPort } from "../sheets/port.ts";
+import { parseTab, STATUSES, type OverviewEntry, type ParsedTab } from "./parse.ts";
 
 /** Display order of Overview rows: Total first, then statuses in pipeline order. */
 const ORDER: readonly string[] = ["Total", ...STATUSES];
@@ -13,16 +13,41 @@ function insertionAnchor(overview: OverviewEntry[], label: string): OverviewEntr
   return overview[overview.length - 1]!;
 }
 
+/** An A1 range with a last row, e.g. A11:A41 or 'My tab'!$A$11:$A$41. Open ranges (A11:A) always have room. */
+const ROW_RANGE = /(?:('(?:[^']|'')+'|\w+)!)?\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?(\d+)/gi;
+
+/**
+ * Overview formulas whose range stops inside the applications block, so the last row(s) are not counted.
+ * Sheets does not widen a range when a row is inserted right below its end.
+ */
+function shortRanges(parsed: ParsedTab): string[] {
+  const warnings: string[] = [];
+  for (const { row, value } of parsed.overview) {
+    if (!value.startsWith("=")) continue;
+    const ends = [...value.matchAll(ROW_RANGE)]
+      .filter(([, sheet]) => !sheet || sheet === parsed.tab || sheet === quoteTab(parsed.tab))
+      .map((m) => Number(m[2]))
+      // A range that ends above the header is about the Overview itself, e.g. =SUM(B6:B8).
+      .filter((end) => end >= parsed.headerRow && end < parsed.lastAppRow);
+    if (ends.length === 0) continue;
+    warnings.push(
+      `Overview cell B${row} (${value}) stops at row ${Math.min(...ends)}, but the applications now run to row ${parsed.lastAppRow}, so its count may be wrong. Widen the range in the sheet, ideally to a few rows below the last application.`
+    );
+  }
+  return warnings;
+}
+
 /**
  * Keep the Overview block (Total / Action needed / Waiting / Interview / Offer / Rejected) in sync after a write.
  *
  * - A status that is in use but has no Overview row yet gets one inserted (e.g. the first Interview).
  *   Only rows INSIDE the Overview block are added; nothing else about the layout changes.
  * - Cells that already hold a formula are left alone, so this is safe if the sheet counts by itself.
+ *   If such a formula does not reach the last application row, a warning says so.
  *
- * Returns human-readable notes about what changed.
+ * Returns human-readable notes about what changed, and warnings for the user.
  */
-export async function syncOverview(port: SheetsPort, tab: string): Promise<string[]> {
+export async function syncOverview(port: SheetsPort, tab: string): Promise<{ notes: string[]; warnings: string[] }> {
   const notes: string[] = [];
 
   // Step 1: add Overview rows for statuses that are in use but missing (re-read after each insert: rows shift).
@@ -54,5 +79,5 @@ export async function syncOverview(port: SheetsPort, tab: string): Promise<strin
     await port.updateRange(tab, `B${entry.row}`, [[String(wanted)]]);
     notes.push(`${entry.label}: ${entry.value || "(empty)"} -> ${wanted}`);
   }
-  return notes;
+  return { notes, warnings: shortRanges(parsed) };
 }

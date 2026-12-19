@@ -80,7 +80,10 @@ export async function runUpdateStatus(deps: Deps, raw: z.input<typeof updateStat
   const overview = await syncOverview(deps.port, tab);
   return {
     ok: true,
-    text: `Updated ${label}: ${changes.join("; ")}.` + (overview.length ? ` Overview updated (${overview.join(", ")}).` : ""),
+    text:
+      `Updated ${label}: ${changes.join("; ")}.` +
+      (overview.notes.length ? ` Overview updated (${overview.notes.join(", ")}).` : "") +
+      overview.warnings.map((w) => `\nWarning: ${w}`).join(""),
   };
 }
 
