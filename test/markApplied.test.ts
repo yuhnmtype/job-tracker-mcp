@@ -63,6 +63,25 @@ describe("mark_applied", () => {
     assert.match(out.text, /Date: \(empty\)/);
   });
 
+  it("refuses a row marked SKIP in the Status column, as the part-time tab does", async () => {
+    const grid = FULL_TIME.map((r) => [...r]);
+    grid[17] = ["Foxtrot Labs", "Placement", "-", "SKIP", "Needs a driving licence."];
+    const { deps, port } = makeDeps({ "Full-time placement": grid });
+    const out = await runMarkApplied(deps, { company: "Foxtrot" });
+    assert.equal(out.ok, false);
+    assert.match(out.text, /marked SKIP[^]*Needs a driving licence/);
+    assert.equal(parseTab(TAB, await port.getValues(TAB)).apps.length, 5, "nothing written");
+  });
+
+  it("warns when the company already has an application with another role", async () => {
+    const grid = FULL_TIME.map((r) => [...r]);
+    grid[17] = ["Acme Robotics", "Data Placement, Leeds", "", "", "Second role seen."];
+    const { deps } = makeDeps({ "Full-time placement": grid });
+    const out = await runMarkApplied(deps, { company: "Acme Robotics", dryRun: true });
+    assert.equal(out.ok, true);
+    assert.match(out.text, /Heads up: Acme Robotics already has 1 application\(s\) here \(row 11: Software Placement, Leeds\)/);
+  });
+
   it("merges a new note with the old one", async () => {
     const { deps, port } = makeDeps();
     await runMarkApplied(deps, { company: "Foxtrot", notes: "Applied via portal." });

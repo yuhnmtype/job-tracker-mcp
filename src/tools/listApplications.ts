@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { normalise, parseTab, parseWatching, STATUSES, type AppRow, type ParsedTab } from "../tracker/parse.ts";
+import { isSkipped, normalise, parseTab, parseWatching, STATUSES, type AppRow, type ParsedTab } from "../tracker/parse.ts";
 import type { Grid } from "../sheets/port.ts";
 import { guard, tabSchema, type Deps, type Outcome } from "./shared.ts";
 
@@ -85,10 +85,17 @@ export async function runListApplications(deps: Deps, raw: z.input<typeof listAp
         const rows = watch.rows.filter((w) => matchesCompany(w.company));
         lines.push(`Watching (${rows.length} of ${watch.rows.length}):`);
         for (const w of rows) {
-          const flag = /^skip\b/i.test(w.notes) ? " [SKIP]" : "";
+          const flag = isSkipped(w) ? " [SKIP]" : "";
           lines.push(`  row ${w.sheetRow} | ${w.company} | ${w.role}${flag}${noteText(w.notes, input.notes)}`);
         }
         if (rows.length === 0) lines.push("  (none)");
+        if (watch.notCompanies.length > 0) {
+          lines.push(
+            `Not read as companies (the first cell is a date), ${watch.notCompanies.length} row(s):`,
+            ...watch.notCompanies.map((r) => `  row ${r.sheetRow} | ${r.text}`),
+            "  -> If these are a separate list (e.g. events), put a blank row above them."
+          );
+        }
       }
     }
     blocks.push(lines.join("\n"));

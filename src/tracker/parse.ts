@@ -165,13 +165,24 @@ export interface WatchRow {
   sheetRow: number;
   company: string;
   role: string;
+  /** Whatever is in the Status column; some tabs mark skipped roles there ("SKIP"). */
+  status: string;
   notes: string;
 }
 
 export interface WatchSection {
   titleRow: number;
   rows: WatchRow[];
+  /** Rows inside the section whose first cell is a date (e.g. an events list typed straight below), so not companies. */
+  notCompanies: { sheetRow: number; text: string }[];
 }
+
+/** True when a watching row is marked as skipped, in its note or in its Status column. */
+export function isSkipped(w: Pick<WatchRow, "notes" | "status">): boolean {
+  return /^skip\b/i.test(w.notes) || /^skip\b/i.test(w.status);
+}
+
+const DATE_LIKE = /^\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i;
 
 /**
  * Find the "Not applied yet / watching" section below the applications block.
@@ -185,17 +196,24 @@ export function parseWatching(parsed: ParsedTab, grid: Grid): WatchSection | nul
     if (!first || !onlyTitle || !/watching|not applied/i.test(first)) continue;
 
     const rows: WatchRow[] = [];
+    const notCompanies: WatchSection["notCompanies"] = [];
     for (let j = i + 1; j < grid.length; j++) {
       const company = cell(grid[j], parsed.columns.company);
       if (!company) break;
+      if (DATE_LIKE.test(company)) {
+        const text = (grid[j] ?? []).map((c) => c.trim()).filter(Boolean).join(" | ");
+        notCompanies.push({ sheetRow: j + 1, text });
+        continue;
+      }
       rows.push({
         sheetRow: j + 1,
         company,
         role: cell(grid[j], parsed.columns.role),
+        status: cell(grid[j], parsed.columns.status),
         notes: cell(grid[j], parsed.columns.notes),
       });
     }
-    return { titleRow: i + 1, rows };
+    return { titleRow: i + 1, rows, notCompanies };
   }
   return null;
 }

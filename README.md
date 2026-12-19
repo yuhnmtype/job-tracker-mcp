@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.4.3.** Eight tools, 151 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.4.4.** Eight tools, 154 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -58,7 +58,7 @@ Waiting for at least 7 days (3):
 |---|---|---|
 | `add_application` | Adds a row at the end of the applications block, refuses exact duplicates (same company and role), refreshes the Overview counts. | yes |
 | `update_status` | Finds one application by company and updates its status, note and/or date. Refuses without writing if the name matches zero or several rows. | yes |
-| `mark_applied` | Moves a company from the "watching" section into the applications block, keeps its note after "Moved from watching on <date>.", deletes the old row. Refuses rows whose note starts with `SKIP` unless `force: true`. | yes |
+| `mark_applied` | Moves a company from the "watching" section into the applications block, keeps its note after "Moved from watching on <date>.", deletes the old row. Refuses rows marked `SKIP` (in the note or the Status column) unless `force: true`, and warns when the company already has an application with another role. | yes |
 | `check_red_flags` | Applies your personal rules (visa, UK residency, driving licence, role type, part-time hours, commute, minimum wage, class clashes) to one posting. Returns `SKIP`, `CAUTION` or `OK` with reasons. | no |
 | `get_profile` | Returns your master profile (the only facts a CV may use), filtered by section or tag. Contact details only on request; the "Never claim" list is always shown. | no |
 | `match_profile` | Ranks profile items against keywords from a posting and lists keywords with **no evidence**, so a CV leads with real strengths and never claims a gap. A bullet is only credited with keywords it states itself; a tech stack in the heading is reported separately. | no |
@@ -96,7 +96,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 151 unit tests, no Google account needed
+npm test            # 154 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -243,6 +243,7 @@ test/                   one test file per module, synthetic fixtures only
 
 - **v0.4.2** (done): CI, safer profile parsing and matching, short placements flagged as a fallback, every write tool tested on a real sheet.
 - **v0.4.3** (done): `list_applications`, dry-run previews that show the exact cell text, clearer notes when a company moves from watching.
+- **v0.4.4** (done): fixes from running v0.4.3 on the real tracker: `SKIP` in the Status column is respected, date rows typed under the watching list are not read as companies, and a warning when moving a company that already has an application.
 - **v0.5**: `/rank`, one score combining `check_red_flags` and `match_profile`.
 - **v0.6**: `/apply`, a writer sub-agent and an independent reviewer sub-agent that rejects any claim not in the profile; export to `.docx`, PDF and plain text from one structured CV.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.

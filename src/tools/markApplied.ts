@@ -3,7 +3,7 @@ import * as z from "zod/v4";
 import { sanitizeCell } from "../sheets/port.ts";
 import { formatSheetDate } from "../tracker/dates.ts";
 import { syncOverview } from "../tracker/overview.ts";
-import { buildRow, colLetter, normalise, parseTab, parseWatching, pickByCompany, STATUSES } from "../tracker/parse.ts";
+import { buildRow, colLetter, isSkipped, normalise, parseTab, parseWatching, pickByCompany, STATUSES } from "../tracker/parse.ts";
 import { describeRow, guard, tabSchema, type Deps, type Outcome, type RowFields } from "./shared.ts";
 
 export const markAppliedInput = z.object({
@@ -56,12 +56,22 @@ export async function runMarkApplied(deps: Deps, raw: z.input<typeof markApplied
     };
   }
 
-  if (/^skip\b/i.test(watched.notes) && !input.force) {
+  if (isSkipped(watched) && !input.force) {
+    const reason = watched.notes || watched.status;
     return {
       ok: false,
-      text: `${watched.company} is flagged in your watching list: "${watched.notes.replace(/[.\s]+$/, "")}". Not moved. Run again with force: true if you still want to apply.`,
+      text: `${watched.company} is marked SKIP in your watching list: "${reason.replace(/[.\s]+$/, "")}". Not moved. Run again with force: true if you still want to apply.`,
     };
   }
+
+  // Same company already applied to with a different role: allowed, but say so, because the
+  // watching row may be a leftover (for example one marked "MOVED to the applications table").
+  const otherRoles = parsed.apps.filter((a) => normalise(a.company) === normalise(watched.company));
+  const otherNote = otherRoles.length
+    ? ` Heads up: ${watched.company} already has ${otherRoles.length} application(s) here (${otherRoles
+        .map((a) => `row ${a.sheetRow}: ${a.role}`)
+        .join("; ")}). Check this is a different role, not a leftover watching row.`
+    : "";
 
   const applied = formatSheetDate(input.applied ?? deps.today());
   // Keep the history readable: an old watching note such as "Not applied yet." would contradict the new status on its own.
@@ -88,7 +98,7 @@ export async function runMarkApplied(deps: Deps, raw: z.input<typeof markApplied
     return {
       ok: true,
       text:
-        `[dry run] Would insert at row ${newRow} of "${tab}": ${summary}, then delete watching row ${watched.sheetRow + 1}.\n` +
+        `[dry run] Would insert at row ${newRow} of "${tab}": ${summary}, then delete watching row ${watched.sheetRow + 1}.${otherNote}\n` +
         `Cells as they would be written:\n${describeRow(fields)}`,
     };
   }
@@ -102,7 +112,7 @@ export async function runMarkApplied(deps: Deps, raw: z.input<typeof markApplied
   return {
     ok: true,
     text:
-      `Moved ${watched.company} from watching to applications (row ${newRow} of "${tab}"): ${summary}.` +
+      `Moved ${watched.company} from watching to applications (row ${newRow} of "${tab}"): ${summary}.${otherNote}` +
       (overview.length ? ` Overview: ${overview.join(", ")}.` : ""),
   };
 }

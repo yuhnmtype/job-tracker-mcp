@@ -46,4 +46,15 @@ describe("list_applications", () => {
     assert.match(t, /Outside the applications block[^\n]*\(1\):\n {2}row 17 \| Zulu Ltd \| Old Placement \| Rejected/);
     assert.match(t, /Watching \(2 of 2\)/, "watching section still found");
   });
+
+  it("flags SKIP in the Status column and keeps date rows out of the watching list", async () => {
+    const grid = FULL_TIME.map((r) => [...r]);
+    grid[18] = ["Golf Systems", "Cyber Placement", "-", "SKIP", "Needs SC clearance."];
+    grid.splice(19, 0, ["10 Nov", "Careers talk 08:30, Watershed"]); // typed straight under the watching rows
+    const { deps } = makeDeps({ "Full-time placement": grid });
+    const t = (await runListApplications(deps, { tab: "full-time", section: "watching", notes: "none" })).text;
+    assert.match(t, /Watching \(2 of 2\):/);
+    assert.match(t, /row 19 \| Golf Systems \| Cyber Placement \[SKIP\]/);
+    assert.match(t, /Not read as companies[^\n]*1 row\(s\):\n {2}row 20 \| 10 Nov \| Careers talk 08:30, Watershed/);
+  });
 });
