@@ -26,7 +26,7 @@ export const cvSchema = z.strictObject({
     .trim()
     .min(1)
     .optional()
-    .describe("1-2 sentence profile at the top. Its sources are the items used in the CV and the profile's lines outside items (Target, Work authorisation, Skills...)"),
+    .describe("1-2 sentence profile at the top. Its sources are the items and lines used in the CV, plus the profile's Target and Work authorisation lines"),
   sections: z
     .array(
       z.strictObject({

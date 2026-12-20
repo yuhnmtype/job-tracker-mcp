@@ -239,7 +239,7 @@ async function liveChecks(configFile) {
   }
 
   /** Dry-run a small CV from the real profile; `edit` changes the text of one section's bullet. */
-  const tryCv = async (edit = {}) => {
+  const tryCv = async (edit = {}, headline = undefined) => {
     const { profile } = await deps.loadProfile();
     const section = (key, heading) => {
       const item = profile.sections.find((s) => s.key.includes(key) && s.items.length > 0)?.items[0];
@@ -249,7 +249,7 @@ async function liveChecks(configFile) {
     };
     const sections = [section("education", "Education"), section("experience", "Experience")];
     assert.ok(sections[1].items[0].bullets.length > 0, "The first Experience item has no bullet");
-    return runBuildCv(deps, { cv: { target: { company: "Verify", role: "Verify" }, sections }, dryRun: true });
+    return runBuildCv(deps, { cv: { target: { company: "Verify", role: "Verify" }, headline, sections }, dryRun: true });
   };
   const flipFirstWord = (t) =>
     t.replace(/^\S+/, (w) => (w === w.toLowerCase() ? w.toUpperCase() : w.toLowerCase()));
@@ -269,6 +269,18 @@ async function liveChecks(configFile) {
   check("build_cv refuses an added Azure claim", async () => {
     const { ok, text } = await tryCv({ experience: (t) => `${flipFirstWord(t)} with Azure` });
     assert.ok(!ok && /"Never claim" term.*Azure/i.test(text), text);
+    return text;
+  });
+  check("build_cv refuses a Power BI headline without its Skills line", async () => {
+    const { ok, text } = await tryCv({}, "Data analyst with Power BI");
+    assert.ok(!ok && /\[headline\].*Power BI/.test(text), text);
+    return text;
+  });
+  check("build_cv refuses an unproven \"Led\"", async () => {
+    let source = "";
+    const { ok, text } = await tryCv({ experience: (t) => ((source = t), t.replace(/^\S+/, "Led")) });
+    if (/\b(?:lead|leads|led|leading|leader)\b/i.test(source)) assert.ok(ok, text);
+    else assert.ok(!ok && text.includes('Says "led" but the sources do not'), text);
     return text;
   });
 }

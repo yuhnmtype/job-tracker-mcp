@@ -46,7 +46,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
   const report = [
     `Words: ${cvStats(input.cv, profile).words}.`,
     ...(warnings.length > 0 ? [`Warnings (${warnings.length}):`, ...list(warnings)] : ["No warnings."]),
-    "The check covers sources, numbers and forbidden terms, not meaning: read the CV before sending it.",
+    "The check covers sources, numbers, forbidden terms and leadership verbs, not meaning: read the CV before sending it.",
   ];
   if (input.dryRun) {
     return { ok: true, text: [`DRY RUN: CV for ${company} / ${role} is valid. Nothing was written.`, "", text, ...report].join("\n") };
@@ -63,7 +63,7 @@ export function registerBuildCv(server: McpServer, deps: Deps): void {
     "build_cv",
     {
       description:
-        "Validate a tailored CV against the user's master profile and write it as .docx, .pdf and .txt. Run match_profile first to choose the items, and get_profile for the ids. Cite the source ids for every bullet and line: you may select, shorten and reword, but never add a fact, number, date or skill the cited sources do not state. Titles, organisations, dates, links and contact details are copied from the profile by id. Any error means no file is written; fix the text, never the facts. Pass the posting's keywords as jobKeywords, and use dryRun: true to preview. Never overwrites an existing CV.",
+        "Validate a tailored CV against the user's master profile and write it as .docx, .pdf and .txt. Run match_profile first to choose the items, and get_profile for the ids. Cite the source ids for every bullet and line: you may select, shorten and reword, but never add a fact, number, date or skill the cited sources do not state, and never say led, managed, owned or similar unless they do. Titles, organisations, dates, links and contact details are copied from the profile by id. Any error means no file is written; fix the text, never the facts. Pass the posting's keywords as jobKeywords, and use dryRun: true to preview. Never overwrites an existing CV.",
       inputSchema: buildCvInput,
     },
     (input) => guard(() => runBuildCv(deps, input))

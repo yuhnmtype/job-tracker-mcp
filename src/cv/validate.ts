@@ -122,11 +122,38 @@ export function neverClaimTerms(profile: Profile): string[] {
 const spelling = (s: string): string => s.normalize("NFKC").replace(/licens/gi, "licenc");
 const states = (text: string, term: string): boolean => keywordInText(spelling(text), spelling(term));
 
+// Verbs that claim leadership or ownership, by form. "found" is left out: it is usually the past of "find".
+const LEAD_VERBS = [
+  "lead leads led leading leader",
+  "manage manages managed managing",
+  "own owns owned owning",
+  "head heads headed heading",
+  "spearhead spearheads spearheaded spearheading",
+  "direct directs directed directing",
+  "supervise supervises supervised supervising",
+  "mentor mentors mentored mentoring",
+  "architect architects architected architecting",
+  "founds founded founding",
+].map((forms) => forms.split(" "));
+// Usually not verbs ("direct contact", "had a mentor"), so in a source they only back the very same word.
+const NOT_PROOF = new Set(["own", "head", "direct", "mentor", "mentors", "architect", "architects"]);
+
+/** Leadership verbs in the text that the evidence does not use in any form. */
+function unprovenLeadVerbs(text: string, evidence: string): string[] {
+  const words = (s: string) =>
+    new Set(s.normalize("NFKC").toLowerCase().replace(/(?:\b(?:my|our|your|his|her|its|their)|['’]s)\s+own\b/g, " ").match(/[a-z]+/g));
+  const said = words(text);
+  const proof = words(evidence);
+  return LEAD_VERBS.filter((forms) => !forms.some((f) => proof.has(f) && !NOT_PROOF.has(f))).flatMap((forms) =>
+    forms.filter((f) => said.has(f) && !proof.has(f))
+  );
+}
+
 const itemText = (it: Item): string => [it.title, it.org, it.location, it.dates, it.link].filter(Boolean).join(" | ");
 
 /**
  * Check a CV document against the profile. Pure. Any error means the CV must not be built.
- * It proves where each line comes from and catches invented numbers and forbidden terms. It cannot judge whether a
+ * It proves where each line comes from and catches invented numbers, forbidden terms and leadership claims. It cannot judge whether a
  * reworded sentence still means the same, so someone still has to read it.
  */
 export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: string[] = []): Validation {
@@ -156,6 +183,9 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
     const claimed = never.filter((t) => states(text, t) && !states(allowed, t));
     if (claimed.length > 0) {
       errors.push({ where, message: `Uses "Never claim" term(s) that the cited sources do not state: ${claimed.join(", ")}.` });
+    }
+    for (const verb of unprovenLeadVerbs(text, evidence)) {
+      errors.push({ where, message: `Says "${verb}" but the sources do not. Use a verb the sources support.` });
     }
     const missing = gaps.filter((k) => states(text, k));
     if (missing.length > 0) errors.push({ where, message: `Uses job keyword(s) with no evidence in the profile: ${missing.join(", ")}.` });
@@ -213,8 +243,8 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
     section.lines.forEach((l, i) => checkLine(`${section.heading} > line ${i + 1}`, l));
   }
   if (doc.headline) {
-    // Loose lines (Target, Work authorisation...) back the headline without being cited: it has no sources of its own.
-    const loose = usable.flatMap((s) => s.loose.map((b) => b.text));
+    // These lines back the headline although the CV never shows them. Others (Skills...) count only when the CV does.
+    const loose = usable.filter((s) => /^(?:target|workauthori)/.test(s.key)).flatMap((s) => s.loose.map((b) => b.text));
     checkText("headline", doc.headline, [...used, ...loose].join("\n"));
   }
 

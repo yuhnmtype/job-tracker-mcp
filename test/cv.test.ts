@@ -146,7 +146,7 @@ describe("validateCv: errors", () => {
       assert.match(messages(bullet(text)), /is not in the cited sources/, text);
     }
     passes(bullet("Cleaned 1,500 records, cutting errors by 20 percent"));
-    passes(bullet("Managed a 25878 pound budget", [`${JOB}#2`]));
+    passes(bullet("Reported on a 25878 pound budget", [`${JOB}#2`]));
   });
 
   it("checks the headline against every item in the CV, and only those", () => {
@@ -155,10 +155,13 @@ describe("validateCv: errors", () => {
     assert.match(messages(cv(sections, "Wrote 12 tests")), /"12" is not in the cited sources/);
   });
 
-  it("lets the headline use lines outside items, such as Target, but not Contact or an invented number", () => {
-    const p = parseProfile(`${PROFILE}\n## Target\n- 18-month data placement\n`);
+  it("lets the headline use Target and Work authorisation lines, but not Contact, an invented number or an unshown Skills line", () => {
+    const p = parseProfile(`${PROFILE}\n## Target\n- 18-month data placement\n## Work authorisation\n- Student visa until 2031\n## Forms\n- Give 77 as the code\n`.replace("Git\n", "Git, Power BI (course only)\n").replace("- No UK driving", "- No Power BI project\n- No UK driving"));
     const check = (headline: string) => validateCv(cvSchema.parse(cv(bullet("Cleaned records").sections, headline)), p).errors.map((e) => e.message);
     assert.deepEqual(check("Seeking an 18-month data placement"), []);
+    assert.deepEqual(check("Student with a visa until 2031"), []);
+    assert.match(check("Code 77").join(), /"77" is not/);
+    assert.match(check("Analyst with Power BI").join(), /"Never claim" term.*Power BI/);
     assert.match(check("Seeking a 24-month data placement").join(), /"24" is not in the cited sources/);
     assert.match(check("Born in 1990").join(), /"1990" is not in the cited sources/);
   });
@@ -169,6 +172,23 @@ describe("validateCv: errors", () => {
     }
     passes(bullet("Deployed the demo to Azure", [`${MODEL}#2`], MODEL));
     passes(bullet("Designed and tested the cleaning of records"));
+  });
+
+  it("refuses leadership verbs that the cited sources do not use in some form", () => {
+    const check = (text: string, source: string) => {
+      const p = parseProfile(`## Contact\n- Name: Sam\n## Experience\n### Job | Org | 2026\n- ${source}`);
+      return validateCv(cvSchema.parse(bullet(text, ["experience/job#1"], "experience/job")), p).errors.map((e) => e.message).join();
+    };
+    assert.equal(check("Led the database module", "Leads the database module"), "");
+    assert.equal(check("Led the group", "Team leader of the group"), "");
+    assert.match(check("Led a team of analysts", "Helped businesses"), /Says "led" but the sources do not/);
+    assert.match(check("Managed the Pharmacy Management System", "Tested the Pharmacy Management System"), /Says "managed"/);
+    assert.match(check("Owned the reports", "Explained reports to business owners in their own words"), /Says "owned"/);
+    assert.match(check("Directed customers", "Had direct contact with customers"), /Says "directed"/);
+    assert.match(check("Founded a wrong label fix", "Found wrong labels"), /Says "founded"/);
+    assert.equal(check("Direct contact with customers at their own site", "Had direct contact with customers"), "");
+    const headline = { ...bullet("Cleaned records"), headline: "Analyst who led a team" };
+    assert.match(messages(headline), /Says "led"/);
   });
 
   it("checks section headings too", () => {
