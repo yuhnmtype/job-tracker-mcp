@@ -12,6 +12,8 @@ describe("keyword matching: word forms", () => {
     ["models", "modelling"],
     ["library", "libraries"],
     ["skill", "skilled"],
+    ["machine learning", "machine learning"],
+    ["training", "trainings"],
   ];
   for (const [a, b] of same) {
     it(`${a} matches ${b}, both ways`, () => {
@@ -28,6 +30,10 @@ describe("keyword matching: word forms", () => {
     ["go", "good"],
     ["python", "pythonic"],
     ["graphs", "graphics"],
+    ["marketing", "market"],
+    ["marketing", "market-value"],
+    ["engineering", "engineer"],
+    ["trainings", "trained"],
   ];
   for (const [a, b] of different) {
     it(`${a} does not match ${b}, either way`, () => {

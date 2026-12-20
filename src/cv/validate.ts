@@ -212,7 +212,11 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
     }
     section.lines.forEach((l, i) => checkLine(`${section.heading} > line ${i + 1}`, l));
   }
-  if (doc.headline) checkText("headline", doc.headline, [...used].join("\n"));
+  if (doc.headline) {
+    // Loose lines (Target, Work authorisation...) back the headline without being cited: it has no sources of its own.
+    const loose = usable.flatMap((s) => s.loose.map((b) => b.text));
+    checkText("headline", doc.headline, [...used, ...loose].join("\n"));
+  }
 
   for (const [id, places] of citedBy) {
     if (places.length > 1) warnings.push({ where: id, message: `Cited by ${places.length} bullets: ${places.join("; ")}.` });

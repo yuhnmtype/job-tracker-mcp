@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.6.0.** Ten tools, 226 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.6.1.** Ten tools, 233 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -100,7 +100,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 226 unit tests, no Google account needed
+npm test            # 233 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -222,7 +222,7 @@ The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
 
 After the title, heading parts are recognised by what they look like: a part with a year or "present" is the dates, a URL is the link, the first other part is the organisation (or tech stack) and anything else is the location.
 
-The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, ignoring spaces, dots and hyphens in tags (`Power BI` = `power-bi`). Common word forms match too (`statistics` = `statistical`, `model` = `modelling`): one ending is dropped when at least 4 letters remain. It does not know synonyms, so `JS` and `JavaScript` are separate keywords.
+The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, ignoring spaces, dots and hyphens in tags (`Power BI` = `power-bi`). Common word forms match too (`statistics` = `statistical`, `model` = `modelling`): one ending is dropped when at least 4 letters remain. Words that name a field of their own, such as `marketing`, `engineering` or `training`, are never shortened, so `marketing` does not match `market`. It does not know synonyms, so `JS` and `JavaScript` are separate keywords.
 
 ## CV builder
 
@@ -231,7 +231,7 @@ Claude chooses and rewords facts; `build_cv` decides whether the result may beco
 The CV is **refused**, and no file is written, when:
 
 - a line has no source, cites an unknown id, or credits an item with another item's work;
-- a number, percentage, amount, year or month is not in the cited sources (`1,500` = `1500`, `£25,878` = `25878`). The headline may use any item or line that is in the CV;
+- a number, percentage, amount, year or month is not in the cited sources (`1,500` = `1500`, `£25,878` = `25878`). The headline may use any item that is in the CV, and any profile line outside an item (Target, Work authorisation, Skills...) except Contact and Never claim;
 - a text uses a term from your "Never claim" list that its sources do not state. Terms come from what each line denies: "No UK driving licence" gives `driving licence` and `licence`;
 - a text uses one of the posting's `jobKeywords` that has no evidence in the profile.
 
@@ -296,6 +296,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.5** (done): `rank_postings` and the `/rank` command, one explained score combining `check_red_flags` and `match_profile`; a warning when an Overview formula stops short of the last application.
 - **v0.5.1** (done): word forms in keyword matching, soft skills shown but never scored.
 - **v0.6a** (done, released as 0.6.0): `build_cv`, a CV builder that refuses claims not in the profile and writes `.docx`, PDF and plain text from one structured CV.
+- **v0.6.1** (done): `npm run verify`, whole-word matching for fields such as marketing, and headlines that may use the Target section.
 - **v0.6b** (next): a writer sub-agent, an independent reviewer sub-agent and the `/apply` command.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.

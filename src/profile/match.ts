@@ -7,11 +7,17 @@ export const normKw = (s: string): string => s.toLowerCase().replace(/^#/, "").r
 // not "graphs"; every other ending is dropped.
 const ENDINGS = ["ically", "ical", "ally", "ings", "ics", "ies", "ing", "al", "ic", "es", "ed", "s"];
 const MIN_STEM = 4;
+// Fields of their own: "marketing" is not "market", and "engineering" is not "engineer".
+const WHOLE_WORDS = new Set(
+  "marketing engineering accounting banking building training learning programming computing networking manufacturing".split(" ")
+);
 
 /** Light stem used only for matching: "statistics" and "statistical" both give "statistic". Never shown to the user. */
 export function stem(word: string): string {
   const w = word.toLowerCase();
   if (!/^[a-z]+$/.test(w)) return w;
+  const singular = w.replace(/s$/, "");
+  if (WHOLE_WORDS.has(singular)) return singular;
   const ending = ENDINGS.find((e) => w.endsWith(e) && w.length - e.length >= MIN_STEM);
   const base = ending ? w.slice(0, -ending.length) + (ending === "ies" ? "y" : ending.startsWith("ic") ? "ic" : "") : w;
   // "modelling" and "model" meet at "model"; "process" and "processing" both end up as "proces".

@@ -155,6 +155,14 @@ describe("validateCv: errors", () => {
     assert.match(messages(cv(sections, "Wrote 12 tests")), /"12" is not in the cited sources/);
   });
 
+  it("lets the headline use lines outside items, such as Target, but not Contact or an invented number", () => {
+    const p = parseProfile(`${PROFILE}\n## Target\n- 18-month data placement\n`);
+    const check = (headline: string) => validateCv(cvSchema.parse(cv(bullet("Cleaned records").sections, headline)), p).errors.map((e) => e.message);
+    assert.deepEqual(check("Seeking an 18-month data placement"), []);
+    assert.match(check("Seeking a 24-month data placement").join(), /"24" is not in the cited sources/);
+    assert.match(check("Born in 1990").join(), /"1990" is not in the cited sources/);
+  });
+
   it("refuses Never claim terms unless the cited source states them", () => {
     for (const text of ["Full driving license", "Holds a licence", "Security clearance held", "Set up CI/CD", "Won a hackathon", "Prize for cleaning records", "Used Az\u200bure"]) {
       assert.match(messages(bullet(text)), /"Never claim" term/, text);
