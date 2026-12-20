@@ -106,6 +106,9 @@ export function makeDeps(
       config: TEST_CONFIG,
       loadRules: async () => ({ rules, source: "test rules" }),
       loadProfile: async () => ({ profile: parseProfile(profileText), source: "test profile" }),
+      cvDir: () => {
+        throw new Error("This test did not set cvDir");
+      },
       today: () => TODAY,
     },
     port,

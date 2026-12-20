@@ -1,5 +1,6 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { loadConfig } from "./config.ts";
+import { defaultCvDir } from "./cv/output.ts";
 import { loadProfile } from "./profile/load.ts";
 import { loadRules } from "./rules/load.ts";
 import { createServer } from "./server.ts";
@@ -12,6 +13,7 @@ const deps = {
   config,
   loadRules: () => loadRules(),
   loadProfile: () => loadProfile(),
+  cvDir: () => defaultCvDir(),
   today: () => todayLondon(),
 };
 

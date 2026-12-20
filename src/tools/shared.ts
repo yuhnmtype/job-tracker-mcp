@@ -12,6 +12,8 @@ export interface Deps {
   loadRules: () => Promise<LoadedRules>;
   /** Loads the user's private master profile each time it is called. Throws if the file is missing. */
   loadProfile: () => Promise<LoadedProfile>;
+  /** Folder that build_cv writes into. */
+  cvDir: () => string;
   /** Injectable clock so tests are deterministic. Returns YYYY-MM-DD (Europe/London). */
   today: () => string;
 }

@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.5.1.** Nine tools, 197 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.6.0.** Ten tools, 226 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -65,8 +65,9 @@ Waiting for at least 7 days (3):
 | `match_profile` | Ranks profile items against keywords from a posting and lists keywords with **no evidence**, so a CV leads with real strengths and never claims a gap. A bullet is only credited with keywords it states itself; a tech stack in the heading is reported separately. | no |
 | `list_followups` | Lists dates coming up or overdue, and `Waiting` applications with no news for N days. | no |
 | `list_applications` | Lists applications and the watching section with row numbers, status, date and notes; filters by tab, status or company. Also reports application rows stranded below the block, which the other tools cannot see. | no |
+| `build_cv` | Checks a tailored CV against your profile, then writes it as `.docx`, `.pdf` and `.txt`. Refuses any line without a source, any number the source does not state and anything on the "Never claim" list. See [CV builder](#cv-builder). | files only |
 
-Every write tool accepts `dryRun: true` to preview the change without touching the sheet. The preview shows the exact cell text that would be written.
+Every write tool accepts `dryRun: true` to preview the change without writing. For the sheet, the preview shows the exact cell text; for a CV, the plain text.
 
 ## How it works
 
@@ -78,6 +79,7 @@ job-tracker-mcp ── tools/          one file per tool, input validated with Z
    │               redflags/       pure rules engine: facts + rules → verdict
    │               profile/        markdown profile parser and keyword matcher
    │               rank/           pure ranking engine: verdict + fit → ordered list
+   │               cv/             CV validator and the .docx, .pdf and .txt renderers
    │               tracker/        sheet layout parser, dates, Overview sync
    ▼
 SheetsPort (interface)
@@ -98,7 +100,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 197 unit tests, no Google account needed
+npm test            # 226 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -136,7 +138,7 @@ Check it with `claude mcp list` (it should say **Connected**), then ask Claude:
 
 > "Which applications need a follow-up this week?"
 
-Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME` if your tabs are named differently (see `.env.example`).
+Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME` if your tabs are named differently and `JOB_TRACKER_OUTPUT` for the CV folder (see `.env.example`).
 
 ## Expected sheet layout
 
@@ -222,10 +224,28 @@ After the title, heading parts are recognised by what they look like: a part wit
 
 The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, ignoring spaces, dots and hyphens in tags (`Power BI` = `power-bi`). Common word forms match too (`statistics` = `statistical`, `model` = `modelling`): one ending is dropped when at least 4 letters remain. It does not know synonyms, so `JS` and `JavaScript` are separate keywords.
 
+## CV builder
+
+Claude chooses and rewords facts; `build_cv` decides whether the result may become a file. `get_profile` shows an id at the end of every line (`[projects/job-tracker-mcp#1]`), and every CV line must cite the ids it is based on. Titles, organisations, dates, links and contact details are copied from the profile by id, never written by Claude.
+
+The CV is **refused**, and no file is written, when:
+
+- a line has no source, cites an unknown id, or credits an item with another item's work;
+- a number, percentage, amount, year or month is not in the cited sources (`1,500` = `1500`, `£25,878` = `25878`). The headline may use any item or line that is in the CV;
+- a text uses a term from your "Never claim" list that its sources do not state. Terms come from what each line denies: "No UK driving licence" gives `driving licence` and `licence`;
+- a text uses one of the posting's `jobKeywords` that has no evidence in the profile.
+
+It is built **with a warning** when it is probably over two A4 pages (more than 700 words or about 100 lines), a source is used by two bullets, or an item has no bullets.
+
+Files go to `JOB_TRACKER_OUTPUT`, or a `cv` folder next to your profile file, as `<date>-<company>/<Name>_CV_<Company>.docx` (and `.pdf`, `.txt`). An existing CV is never overwritten; the next one gets `-2`. The layout is A4, one column, with no tables, photo or date of birth.
+
+The validator checks sources, numbers and terms, **not meaning**: it cannot tell that "helped build" became "led". Read the CV before you send it.
+
 ## Privacy and security
 
 - The service account has no project roles; its only access is the one sheet you share with it.
 - Keys, rules, profile and `.env` files are ignored by git, and the repo has GitHub push protection on.
+- CVs are written outside the repo by default, and git ignores `.docx`, `.pdf` and `*_CV_*` files.
 - The server talks only to Google (to sign in with the key and to call the Sheets API). It logs to stderr and sends your data nowhere else.
 
 ## Development
@@ -249,6 +269,7 @@ src/
   redflags/             pure rules engine behind check_red_flags
   profile/              markdown profile parser, private-file loader, keyword matching
   rank/                 pure ranking engine behind rank_postings
+  cv/                   CV schema, provenance validator, renderers and file output behind build_cv
   tools/                one file per tool + shared helpers
 test/                   one test file per module, synthetic fixtures only
 ```
@@ -261,6 +282,7 @@ test/                   one test file per module, synthetic fixtures only
 - `check_red_flags` is only as good as the facts it is given; it cannot look up a commute time.
 - The placement-pay note reflects the gov.uk rule that a required course placement of up to one year is exempt from the minimum wage. It is a prompt to check, not legal advice.
 - `match_profile` is keyword matching, not understanding, and the profile is only as honest as you make it.
+- The PDF uses a built-in font, so letters outside Western European alphabets lose their accents there (you get a warning). The `.docx` and `.txt` keep them.
 - The server runs locally over stdio. Cloud scheduled tasks cannot use a server registered with `claude mcp add`.
 
 ## Roadmap
@@ -270,7 +292,8 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.4.4** (done): fixes from running v0.4.3 on the real tracker: `SKIP` in the Status column is respected, date rows typed under the watching list are not read as companies, and a warning when moving a company that already has an application.
 - **v0.5** (done): `rank_postings` and the `/rank` command, one explained score combining `check_red_flags` and `match_profile`; a warning when an Overview formula stops short of the last application.
 - **v0.5.1** (done): word forms in keyword matching, soft skills shown but never scored.
-- **v0.6** (next): `/apply`, a writer sub-agent and an independent reviewer sub-agent that rejects any claim not in the profile; export to `.docx`, PDF and plain text from one structured CV.
+- **v0.6a** (done, released as 0.6.0): `build_cv`, a CV builder that refuses claims not in the profile and writes `.docx`, PDF and plain text from one structured CV.
+- **v0.6b** (next): a writer sub-agent, an independent reviewer sub-agent and the `/apply` command.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

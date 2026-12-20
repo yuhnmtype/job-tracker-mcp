@@ -14,6 +14,8 @@
  * Tags go at the END of a line. Everything else is free text.
  */
 export interface Bullet {
+  /** "<itemId>#<n>", or "<sectionKey>#<n>" for a loose line. 1-based. */
+  id: string;
   text: string;
   tags: string[];
   /** 1-based line number in the file. */
@@ -21,6 +23,8 @@ export interface Bullet {
 }
 
 export interface Item {
+  /** "<sectionKey>/<slug of title>", with -2, -3... for a repeated title. */
+  id: string;
   title: string;
   org?: string;
   dates?: string;
@@ -54,6 +58,11 @@ const TAG_TAIL = /(?:\s+#[A-Za-z][A-Za-z0-9+._-]*)+\s*$/;
 const PLACEHOLDER = /\b(?:TODO|TBD|XXX|FIXME)\b|<[^<>\n]+>/;
 const STANDARD_SECTIONS = ["education", "experience", "project", "skill"] as const;
 
+/** Letters without accents ("Nhật Đỗ" -> "Nhat Do"); anything else outside ASCII is dropped. */
+export const toAscii = (s: string): string =>
+  s.replace(/đ/g, "d").replace(/Đ/g, "D").normalize("NFKD").replace(/[^\x20-\x7e]/g, "");
+export const slug = (s: string): string =>
+  toAscii(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "untitled";
 export const sectionKey = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const isContact = (s: Section): boolean => s.key.startsWith("contact");
 export const isNeverClaim = (s: Section): boolean => ["neverclaim", "donotclaim", "dontclaim"].includes(s.key);
@@ -83,6 +92,26 @@ export function splitTags(raw: string): { text: string; tags: string[] } {
   if (!m) return { text: raw.trim(), tags: [] };
   const tags = [...m[0].matchAll(TAG)].map((t) => t[1]!.toLowerCase().replace(/[._-]+$/, "")).filter(Boolean);
   return { text: raw.slice(0, m.index).trim(), tags: [...new Set(tags)] };
+}
+
+/** Give every item, bullet and loose line the id a CV cites. Two sections with the same name share one numbering. */
+function assignIds(sections: Section[]): void {
+  const taken = new Set<string>();
+  const looseCount = new Map<string, number>();
+  for (const s of sections) {
+    for (const b of s.loose) {
+      const n = (looseCount.get(s.key) ?? 0) + 1;
+      looseCount.set(s.key, n);
+      b.id = `${s.key}#${n}`;
+    }
+    for (const it of s.items) {
+      const base = `${s.key}/${slug(it.title)}`;
+      it.id = base;
+      for (let n = 2; taken.has(it.id); n++) it.id = `${base}-${n}`;
+      taken.add(it.id);
+      it.bullets.forEach((b, i) => (b.id = `${it.id}#${i + 1}`));
+    }
+  }
 }
 
 export function parseProfile(text: string): Profile {
@@ -118,13 +147,13 @@ export function parseProfile(text: string): Profile {
         warnings.push(`Item "${fields.title}" (line ${lineNo}) is above the first "## Section" and was ignored.`);
         item = null;
       } else {
-        item = { ...fields, tags, bullets: [], line: lineNo };
+        item = { id: "", ...fields, tags, bullets: [], line: lineNo };
         section.items.push(item);
       }
     } else if ((m = /^[-*]\s+(.+)$/.exec(line))) {
       const { text: body, tags } = splitTags(m[1]!);
       if (!body) continue;
-      const bullet: Bullet = { text: body, tags, line: lineNo };
+      const bullet: Bullet = { id: "", text: body, tags, line: lineNo };
       if (item) item.bullets.push(bullet);
       else if (section) section.loose.push(bullet);
       else warnings.push(`Line ${lineNo} is above the first "## Section" and was ignored.`);
@@ -132,6 +161,8 @@ export function parseProfile(text: string): Profile {
       ignoredLines.push({ line: lineNo, section: section?.name });
     }
   }
+
+  assignIds(sections);
 
   if (sections.length === 0) {
     warnings.push('No "## Section" headings found.');

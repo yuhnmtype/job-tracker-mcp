@@ -1,0 +1,45 @@
+import * as z from "zod/v4";
+
+const sources = z
+  .array(z.string())
+  .describe('Profile ids this text is based on, as shown by get_profile, e.g. ["projects/job-tracker-mcp#1"]');
+
+const line = z.strictObject({
+  text: z.string().trim().min(1).describe("One CV line. Reword the sources freely, but add no fact they do not state"),
+  sources,
+});
+
+const item = z.strictObject({
+  ref: z
+    .string()
+    .describe('Profile item id, e.g. "projects/job-tracker-mcp". Title, organisation, location, dates and link are copied from it'),
+  bullets: z.array(line).default([]).describe("Every source must be a bullet of this same item"),
+});
+
+/** The one document every CV file is rendered from. Strict: a stray "dates" or "title" is reported, not ignored. */
+export const cvSchema = z.strictObject({
+  target: z
+    .strictObject({ company: z.string().trim().min(1), role: z.string().trim().min(1) })
+    .describe("Used for the file names and the report only"),
+  headline: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("1-2 sentence profile at the top. Its sources are all the items and lines used in the CV"),
+  sections: z
+    .array(
+      z.strictObject({
+        heading: z.string().trim().min(1).describe('"Education", "Experience", "Projects", "Certifications", "Skills"...'),
+        items: z.array(item).default([]),
+        lines: z.array(line).default([]).describe("Plain lines, for Skills or Certifications style lists"),
+      })
+    )
+    .min(1),
+});
+
+export type CvDocument = z.output<typeof cvSchema>;
+
+/** One clean line: no line breaks, control characters or invisible characters (they can break a .docx or hide a word). */
+export const cleanText = (s: string): string =>
+  s.normalize("NFC").replace(/[\p{Cc}\s]+/gu, " ").replace(/\p{Cf}/gu, "").trim();

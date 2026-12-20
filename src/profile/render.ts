@@ -10,12 +10,15 @@ export function renderItemHeading(item: Item): string {
   return `### ${parts}${item.tags.length ? ` ${item.tags.map((t) => `#${t}`).join(" ")}` : ""}`;
 }
 
+const withId = (line: string, id: string): string => `${line} [${id}]`;
+
+/** A section as markdown, with the id of every citable line at its end. Contact lines cannot be cited. */
 export function renderSection(s: Section): string {
   const out = [`## ${s.name}`];
-  for (const b of s.loose) out.push(renderBullet(b));
+  for (const b of s.loose) out.push(isContact(s) ? renderBullet(b) : withId(renderBullet(b), b.id));
   for (const it of s.items) {
-    out.push(renderItemHeading(it));
-    for (const b of it.bullets) out.push(renderBullet(b));
+    out.push(withId(renderItemHeading(it), it.id));
+    for (const b of it.bullets) out.push(withId(renderBullet(b), b.id));
   }
   return out.join("\n");
 }

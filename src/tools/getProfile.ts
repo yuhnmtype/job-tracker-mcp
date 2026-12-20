@@ -35,6 +35,7 @@ export async function runGetProfile(deps: Deps, raw: z.input<typeof getProfileIn
   const lines = [
     `Master profile (source: ${source})`,
     "Use ONLY the facts below. Select and reword freely, but never add employers, dates, numbers, grades or skills that are not written here.",
+    "The [id] at the end of a line is what build_cv takes as ref (items) or sources (bullets and list lines).",
     "",
     selected.map(renderSection).join("\n\n"),
   ];

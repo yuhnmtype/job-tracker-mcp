@@ -1,0 +1,15 @@
+import type { ResolvedCv } from "../resolve.ts";
+
+/** Plain text, for pasting into application forms. */
+export function renderTxt(cv: ResolvedCv): string {
+  const out = [cv.name, cv.contact].filter(Boolean);
+  if (cv.headline) out.push("", cv.headline);
+  for (const s of cv.sections) {
+    out.push("", s.heading.toUpperCase());
+    for (const it of s.items) {
+      out.push([it.title, it.details].filter(Boolean).join(" | "), ...it.bullets.map((b) => `- ${b}`));
+    }
+    out.push(...s.lines.map((l) => `- ${l}`));
+  }
+  return `${out.join("\n")}\n`;
+}

@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerAddApplication } from "./tools/addApplication.ts";
+import { registerBuildCv } from "./tools/buildCv.ts";
 import { registerCheckRedFlags } from "./tools/checkRedFlags.ts";
 import { registerGetProfile } from "./tools/getProfile.ts";
 import { registerListApplications } from "./tools/listApplications.ts";
@@ -11,9 +12,10 @@ import { registerUpdateStatus } from "./tools/updateStatus.ts";
 import type { Deps } from "./tools/shared.ts";
 
 export function createServer(deps: Deps): McpServer {
-  const server = new McpServer({ name: "job-tracker", version: "0.5.1" });
+  const server = new McpServer({ name: "job-tracker", version: "0.6.0" });
   registerGetProfile(server, deps);
   registerMatchProfile(server, deps);
+  registerBuildCv(server, deps);
   registerCheckRedFlags(server, deps);
   registerRankPostings(server, deps);
   registerAddApplication(server, deps);

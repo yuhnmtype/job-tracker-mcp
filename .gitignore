@@ -17,3 +17,8 @@ profile.local.md
 # Real tracker exports must never be committed
 test/fixtures/private/
 *.log
+# Generated CVs (/cv/ is anchored so that src/cv/ stays tracked)
+/cv/
+*.docx
+*.pdf
+*_CV_*
