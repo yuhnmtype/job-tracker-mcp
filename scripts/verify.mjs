@@ -1,0 +1,300 @@
+// The one command that says whether the project works: `npm run verify`. Only the last line matters.
+// Stage 1 is static. Stage 2 reads the real tracker, rules and profile, and runs only when the private config exists.
+// The console shows check names only; tool output and failure reasons go to .claude/handoff/verify-last.log.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { register } from "tsx/esm/api";
+
+const EXPECTED_TOOLS = [
+  "add_application",
+  "build_cv",
+  "check_red_flags",
+  "get_profile",
+  "list_applications",
+  "list_followups",
+  "mark_applied",
+  "match_profile",
+  "rank_postings",
+  "update_status",
+];
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const logFile = join(root, ".claude", "handoff", "verify-last.log");
+const checks = [];
+
+/** Start a check now; results are printed later, in this order. `run` returns text for the log, or throws to fail. */
+function check(name, run) {
+  const result = Promise.resolve()
+    .then(run)
+    .then(
+      (detail) => ({ ok: true, detail }),
+      (err) => ({ ok: false, detail: err?.stack ?? String(err) })
+    );
+  checks.push({ name, result });
+}
+
+// ---------- Stage 1: static ----------
+
+const nodeScript = (...args) =>
+  new Promise((done, fail) => {
+    const child = spawn(process.execPath, args, { cwd: root });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("error", fail);
+    child.on("close", (code) => (code === 0 ? done(out) : fail(new Error(`exit code ${code}\n${out}`))));
+  });
+
+async function smokeTest() {
+  const child = spawn(process.execPath, ["--import", "tsx", join("src", "index.ts")], {
+    cwd: root,
+    env: { ...process.env, SHEET_ID: "smoke-test" },
+  });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  child.stdin.on("error", () => {}); // the server died early: reported below, from its closed stdout
+  const timer = setTimeout(() => child.kill(), 30_000);
+  const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  try {
+    send({
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "verify", version: "1" } },
+    });
+    for await (const line of createInterface({ input: child.stdout })) {
+      const message = JSON.parse(line); // anything but JSON on stdout breaks the protocol
+      assert.equal(message.error, undefined, line);
+      if (message.id === 1) {
+        send({ method: "notifications/initialized" });
+        send({ id: 2, method: "tools/list" });
+      } else if (message.id === 2) {
+        const names = message.result.tools.map((t) => t.name).sort();
+        assert.deepEqual(names, EXPECTED_TOOLS);
+        return names.join(", ");
+      }
+    }
+    throw new Error(`The server stopped or timed out before answering tools/list.\n${stderr}`);
+  } finally {
+    clearTimeout(timer);
+    child.kill();
+  }
+}
+
+check("typecheck", () => nodeScript(join("node_modules", "typescript", "bin", "tsc"), "--noEmit"));
+check("unit tests", () => nodeScript(join("scripts", "run-tests.mjs")));
+check("stdio smoke test", smokeTest);
+
+// ---------- Stage 2: live, read-only ----------
+
+async function liveChecks(configFile) {
+  const raw = JSON.parse(readFileSync(configFile, "utf8"));
+  const path = (key) => {
+    assert.ok(raw[key], `"${key}" is missing in ${configFile}`);
+    return resolve(dirname(configFile), raw[key]);
+  };
+  assert.ok(raw.sheetId, `"sheetId" is missing in ${configFile}`);
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = path("credentials");
+
+  register();
+  const load = (file) => import(new URL(`../src/${file}`, import.meta.url).href);
+  const { loadConfig } = await load("config.ts");
+  const { loadRules } = await load("rules/load.ts");
+  const { loadProfile } = await load("profile/load.ts");
+  const { GoogleSheetsPort } = await load("sheets/googleSheets.ts");
+  const { todayLondon } = await load("tracker/dates.ts");
+  const { parseTab } = await load("tracker/parse.ts");
+  const { runListApplications } = await load("tools/listApplications.ts");
+  const { runListFollowups } = await load("tools/listFollowups.ts");
+  const { runUpdateStatus } = await load("tools/updateStatus.ts");
+  const { runBuildCv } = await load("tools/buildCv.ts");
+  const { rankPostingsInput } = await load("tools/rankPostings.ts");
+  const { rankPostings } = await load("rank/engine.ts");
+
+  const google = new GoogleSheetsPort(raw.sheetId);
+  const refuse = async () => {
+    throw new Error("verify must never write");
+  };
+  const deps = {
+    // Reads only, so even a tool that ignored dryRun could not change the sheet or write a file.
+    port: {
+      getValues: (tab, opts) => google.getValues(tab, opts),
+      insertRowAfter: refuse,
+      deleteRow: refuse,
+      updateRange: refuse,
+    },
+    config: loadConfig({ ...process.env, SHEET_ID: raw.sheetId }),
+    loadRules: () => loadRules(path("rules")),
+    loadProfile: () => loadProfile(path("profile")),
+    cvDir: () => {
+      throw new Error("verify must never write");
+    },
+    today: () => todayLondon(),
+  };
+
+  check("rules load", async () => {
+    const { source } = await deps.loadRules();
+    assert.equal(source, path("rules")); // a missing file silently gives the defaults
+    return source;
+  });
+  check("profile loads with 0 warnings", async () => {
+    const { profile, source } = await deps.loadProfile();
+    assert.deepEqual(profile.warnings, []);
+    return source;
+  });
+
+  /** One tab's list, plus its watching rows, checked against the totals the tool states. */
+  const listTab = async (tab) => {
+    const { ok, text } = await runListApplications(deps, { tab, notes: "none" });
+    assert.ok(ok, text);
+    const at = text.indexOf("\nWatching (");
+    assert.ok(at >= 0, `No watching section found:\n${text}`);
+    const watching = text.slice(at).split("\nNot read as companies")[0].split("\n").filter((l) => l.startsWith("  row "));
+    assert.equal(watching.length, Number(/\nWatching \((\d+) of/.exec(text)[1]), text);
+    return { text, watching };
+  };
+  const lists = { "full-time": listTab("full-time"), "part-time": listTab("part-time") };
+  for (const tab of ["full-time", "part-time"]) {
+    lists[tab].catch(() => {}); // reported by the checks that await it
+    check(`list_applications: ${tab} has applications`, async () => {
+      const { text } = await lists[tab];
+      assert.match(text, /^Applications \([1-9]\d* of /m);
+      return text;
+    });
+  }
+  check("list_applications: every part-time watching row is [SKIP]", async () => {
+    const { watching } = await lists["part-time"];
+    assert.deepEqual(watching.filter((l) => !l.endsWith(" [SKIP]")), []);
+    return `${watching.length} row(s)`;
+  });
+  check("list_applications: full-time watching has only companies", async () => {
+    const { text } = await lists["full-time"];
+    assert.ok(!text.includes("Not read as companies"), text);
+  });
+
+  check("list_followups runs", async () => {
+    const { ok, text } = await runListFollowups(deps, {});
+    assert.ok(ok, text);
+    return text;
+  });
+
+  check("update_status dry run changes nothing", async () => {
+    const tab = deps.config.tabs["full-time"];
+    const read = async () => parseTab(tab, await deps.port.getValues(tab)).apps[0];
+    const before = await read();
+    assert.ok(before, "No full-time application to try");
+    const { ok, text } = await runUpdateStatus(deps, {
+      tab: "full-time",
+      company: before.company,
+      roleContains: before.role,
+      note: "verify",
+      noteMode: "append",
+      dryRun: true,
+    });
+    assert.ok(ok, text);
+    assert.ok(text.endsWith(before.notes ? ' verify"' : '"verify"'), text);
+    assert.deepEqual(await read(), before);
+    return text;
+  });
+
+  try {
+    const file = JSON.parse(readFileSync(path("acceptance"), "utf8"));
+    const { postings } = rankPostingsInput.parse(file);
+    const { rules } = await deps.loadRules();
+    const { profile } = await deps.loadProfile();
+    const { ranked, skipped, closed } = rankPostings(postings, rules, profile, file.today);
+    const outcome = (id) => {
+      const r = ranked.find((x) => x.posting.id === id);
+      if (r) return { verdict: r.verdict, score: r.score, gaps: r.gaps };
+      if (skipped.some((x) => x.posting.id === id)) return { verdict: "SKIP", gaps: [] };
+      return { verdict: closed.some((p) => p.id === id) ? "CLOSED" : "NOT FOUND", gaps: [] };
+    };
+
+    for (const { id, expect } of file.postings) {
+      check(`rank: ${id}`, () => {
+        const got = outcome(id);
+        const detail = `expected ${JSON.stringify(expect)}, got ${JSON.stringify(got)}`;
+        const isGap = (k) => got.gaps.some((g) => g.toLowerCase() === k.toLowerCase());
+        assert.equal(got.verdict, expect.verdict, detail);
+        assert.ok((expect.gapsInclude ?? []).every(isGap), detail);
+        assert.ok(!(expect.gapsExclude ?? []).some(isGap), detail);
+        return detail;
+      });
+    }
+    for (const [above, below] of file.orderChecks ?? []) {
+      check(`rank order: ${above} above ${below}`, () => {
+        const order = ranked.map((r) => r.posting.id);
+        assert.ok(order.includes(above) && order.includes(below), `Both must be ranked: ${order.join(" > ")}`);
+        assert.ok(order.indexOf(above) < order.indexOf(below), order.join(" > "));
+        return order.join(" > ");
+      });
+    }
+  } catch (err) {
+    check("rank acceptance runs", () => {
+      throw err;
+    });
+  }
+
+  /** Dry-run a small CV from the real profile; `edit` changes the text of one section's bullet. */
+  const tryCv = async (edit = {}) => {
+    const { profile } = await deps.loadProfile();
+    const section = (key, heading) => {
+      const item = profile.sections.find((s) => s.key.includes(key) && s.items.length > 0)?.items[0];
+      assert.ok(item, `The profile has no ${heading} item`);
+      const bullets = item.bullets.slice(0, 1).map((b) => ({ text: (edit[key] ?? ((t) => t))(b.text), sources: [b.id] }));
+      return { heading, items: [{ ref: item.id, bullets }] };
+    };
+    const sections = [section("education", "Education"), section("experience", "Experience")];
+    assert.ok(sections[1].items[0].bullets.length > 0, "The first Experience item has no bullet");
+    return runBuildCv(deps, { cv: { target: { company: "Verify", role: "Verify" }, sections }, dryRun: true });
+  };
+  const flipFirstWord = (t) =>
+    t.replace(/^\S+/, (w) => (w === w.toLowerCase() ? w.toUpperCase() : w.toLowerCase()));
+
+  check("build_cv accepts a valid CV", async () => {
+    const { ok, text } = await tryCv({ experience: flipFirstWord });
+    assert.ok(ok, text);
+    return text;
+  });
+  check("build_cv refuses a changed number", async () => {
+    // Change the first number, or add one when the bullet has none.
+    const change = (t) => t.replace(/\d+|$/, " 987654");
+    const { ok, text } = await tryCv({ education: change, experience: flipFirstWord });
+    assert.ok(!ok && text.includes('"987654" is not in the cited sources'), text);
+    return text;
+  });
+  check("build_cv refuses an added Azure claim", async () => {
+    const { ok, text } = await tryCv({ experience: (t) => `${flipFirstWord(t)} with Azure` });
+    assert.ok(!ok && /"Never claim" term.*Azure/i.test(text), text);
+    return text;
+  });
+}
+
+const fromEnv = process.env.JOB_TRACKER_VERIFY?.trim();
+const configFile = resolve(fromEnv || join(root, "..", "job-tracker-private", "verify.json"));
+let skipped = false;
+if (fromEnv || existsSync(configFile)) {
+  await liveChecks(configFile).catch((err) => check("live checks start", () => Promise.reject(err)));
+} else {
+  skipped = true;
+}
+
+// ---------- Report ----------
+
+const log = [`verify ${new Date().toISOString()}`];
+let failed = 0;
+for (const { name, result } of checks) {
+  const { ok, detail } = await result;
+  if (!ok) failed++;
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
+  log.push(`\n=== ${ok ? "PASS" : "FAIL"} ${name}`, detail ?? "");
+}
+if (skipped) console.log("SKIP live checks (no private config)");
+mkdirSync(dirname(logFile), { recursive: true });
+writeFileSync(logFile, log.join("\n"));
+if (failed > 0) console.log("Details: .claude/handoff/verify-last.log");
+console.log(failed > 0 ? `VERIFY: FAILED (${failed} of ${checks.length})` : `VERIFY: PASSED (${checks.length} checks)`);
+process.exitCode = failed > 0 ? 1 : 0;

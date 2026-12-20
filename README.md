@@ -253,8 +253,11 @@ The validator checks sources, numbers and terms, **not meaning**: it cannot tell
 ```sh
 npm test                 # node:test via tsx, runs on Windows too
 npm run typecheck
+npm run verify           # all of the above, a stdio smoke test and, with a private config, read-only checks on real data
 SHEET_ID=... GOOGLE_APPLICATION_CREDENTIALS=... npm run inspect   # MCP Inspector, call tools by hand
 ```
+
+The live part of `npm run verify` needs a private JSON file, `../job-tracker-private/verify.json` or the path in `JOB_TRACKER_VERIFY`, with `sheetId`, `credentials`, `rules`, `profile` and `acceptance` (example postings with the expected verdicts); without it those checks are skipped. It never writes to the sheet.
 
 CI runs typecheck and tests on Ubuntu and Windows with Node 22 and 24 on every push. Dependabot proposes grouped dependency updates weekly, and CodeQL scans the code.
 
