@@ -13,12 +13,17 @@ const postingSchema = z.object({
   requiredKeywords: z
     .array(z.string().min(1))
     .max(60)
-    .describe("Skills the posting says are required, as written there. Empty if it names none"),
+    .describe("Concrete skills, tools and methods the posting says are required, as written there. Empty if it names none"),
   niceKeywords: z
     .array(z.string().min(1))
     .max(60)
     .default([])
-    .describe("Skills the posting calls desirable or nice to have. May be empty"),
+    .describe("Concrete skills, tools and methods the posting calls desirable or nice to have. May be empty"),
+  softSkills: z
+    .array(z.string().min(1))
+    .max(60)
+    .optional()
+    .describe('Soft skills the posting asks for, such as "problem solving", "communication" or "teamwork". Shown, never scored'),
   closingDate: z.iso.date().optional().describe("Closing date as YYYY-MM-DD, only if stated"),
 });
 
@@ -79,6 +84,7 @@ export async function runRankPostings(deps: Deps, raw: z.input<typeof rankPostin
       `   ${r.fit === null ? unknownFit : part("fit", r.fit)}; ${part("flags", r.flagScore)}`
     );
     if (r.gaps.length > 0) lines.push(`   Gaps (required, no evidence in the profile, never claim these): ${r.gaps.join(", ")}`);
+    if (r.posting.softSkills?.length) lines.push(`   soft skills asked for: ${r.posting.softSkills.join(", ")}`);
     lines.push(`   Closing date: ${closes(r)}`);
     for (const severity of ["warn", "negotiate", "check"] as const) {
       for (const f of r.flags) if (f.severity === severity) lines.push(`   - ${severity} [${f.rule}] ${f.message}`);
@@ -108,7 +114,7 @@ export function registerRankPostings(server: McpServer, deps: Deps): void {
     "rank_postings",
     {
       description:
-        "Read-only. Compare 1 to 30 job postings at once and return a ranked table that explains every score: the user's red-flag rules plus how well the master profile covers the skills asked for. Pass all postings in one call. Fill facts only from what each posting states: use unknown or leave a field out when it does not say, as for check_red_flags. Split skills into required and nice to have the way the posting does. Keywords listed as gaps have no evidence in the profile: never treat one as a strength or claim it in a CV. This tool reads no web pages and writes nothing.",
+        "Read-only. Compare 1 to 30 job postings at once and return a ranked table that explains every score: the user's red-flag rules plus how well the master profile covers the skills asked for. Pass all postings in one call. Fill facts only from what each posting states: use unknown or leave a field out when it does not say, as for check_red_flags. Split skills into required and nice to have the way the posting does, using concrete skills, tools and methods only. Put things like problem solving, communication and teamwork in softSkills, which are shown but never scored. Keywords listed as gaps have no evidence in the profile: never treat one as a strength or claim it in a CV. This tool reads no web pages and writes nothing.",
       inputSchema: rankPostingsInput,
     },
     (input) => guard(() => runRankPostings(deps, input))

@@ -28,6 +28,8 @@ export interface Posting {
   facts: Facts;
   requiredKeywords: string[];
   niceKeywords: string[];
+  /** Shown only: never scored and never a gap, even if the same words are also in a keyword list. */
+  softSkills?: string[];
   /** YYYY-MM-DD */
   closingDate?: string;
 }
@@ -56,7 +58,9 @@ export interface RankResult {
 
 function scoreFit(posting: Posting, profile: Profile): { fit: number | null; gaps: string[] } {
   // Required first: the matcher drops repeats, so a keyword in both lists counts once, as required.
-  const r = matchProfile(profile, [...posting.requiredKeywords, ...posting.niceKeywords], { maxItems: 0, bulletsPerItem: 0 });
+  const soft = new Set((posting.softSkills ?? []).map(normKw));
+  const scored = [...posting.requiredKeywords, ...posting.niceKeywords].filter((k) => !soft.has(normKw(k)));
+  const r = matchProfile(profile, scored, { maxItems: 0, bulletsPerItem: 0 });
   const required = new Set(posting.requiredKeywords.map(normKw));
   const isRequired = (k: string) => required.has(normKw(k));
   let earned = 0;

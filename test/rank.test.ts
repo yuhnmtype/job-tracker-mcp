@@ -69,6 +69,12 @@ describe("rank engine: scoring", () => {
     assert.deepEqual(only(posting("a", { requiredKeywords: ["python", "Java"], niceKeywords: ["Rust"] })).gaps, ["Java"]);
   });
 
+  it("never scores soft skills or lists them as gaps, even when repeated as a keyword", () => {
+    const r = only(posting("a", { requiredKeywords: ["python", "Teamwork"], softSkills: ["teamwork", "communication"] }));
+    assert.equal(r.fit, 1);
+    assert.deepEqual(r.gaps, []);
+  });
+
   it("applies each flag step, and notes change nothing", () => {
     assert.equal(only(posting("plain")).flagScore, 0.5);
     assert.equal(only(posting("bonus", { facts: BONUS })).flagScore, 0.75);
@@ -185,5 +191,16 @@ describe("rank_postings tool", () => {
 
   it("rejects an impossible closing date", async () => {
     await assert.rejects(() => runRankPostings(makeDeps().deps, { postings: [posting("a", { closingDate: "2026-02-31" })] }));
+  });
+});
+
+describe("rank_postings: soft skills", () => {
+  it("shows them when given", async () => {
+    const base = { company: "A", role: "B", facts: factsSchema.parse(PLAIN), requiredKeywords: ["python"] };
+    const out = await runRankPostings(makeDeps().deps, {
+      postings: [{ id: "a", ...base, softSkills: ["problem solving", "teamwork"] }, { id: "b", ...base }],
+    });
+    assert.equal(out.text.match(/soft skills asked for/g)?.length, 1);
+    assert.match(out.text, /soft skills asked for: problem solving, teamwork/);
   });
 });

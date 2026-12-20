@@ -11,7 +11,7 @@ import { registerUpdateStatus } from "./tools/updateStatus.ts";
 import type { Deps } from "./tools/shared.ts";
 
 export function createServer(deps: Deps): McpServer {
-  const server = new McpServer({ name: "job-tracker", version: "0.5.0" });
+  const server = new McpServer({ name: "job-tracker", version: "0.5.1" });
   registerGetProfile(server, deps);
   registerMatchProfile(server, deps);
   registerCheckRedFlags(server, deps);

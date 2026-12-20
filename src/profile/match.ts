@@ -3,18 +3,46 @@ import { isContact, isNeverClaim, type Bullet, type Item, type Profile } from ".
 /** Lowercase and drop spaces, dots, hyphens and underscores, so "Power BI", "power-bi" and "power_bi" compare equal. */
 export const normKw = (s: string): string => s.toLowerCase().replace(/^#/, "").replace(/[\s._-]+/g, "");
 
-/** Whole-word (or whole-phrase) search, case-insensitive, allowing a plural "s". */
+// Longest first. "ies" becomes "y" and the "ic" family becomes "ic", so "Pythonic" is not "Python" and "graphics" is
+// not "graphs"; every other ending is dropped.
+const ENDINGS = ["ically", "ical", "ally", "ings", "ics", "ies", "ing", "al", "ic", "es", "ed", "s"];
+const MIN_STEM = 4;
+
+/** Light stem used only for matching: "statistics" and "statistical" both give "statistic". Never shown to the user. */
+export function stem(word: string): string {
+  const w = word.toLowerCase();
+  if (!/^[a-z]+$/.test(w)) return w;
+  const ending = ENDINGS.find((e) => w.endsWith(e) && w.length - e.length >= MIN_STEM);
+  const base = ending ? w.slice(0, -ending.length) + (ending === "ies" ? "y" : ending.startsWith("ic") ? "ic" : "") : w;
+  // "modelling" and "model" meet at "model"; "process" and "processing" both end up as "proces".
+  return base.length >= MIN_STEM ? base.replace(/([b-df-hj-np-tv-z])\1$/, "$1") : base;
+}
+
+const stemPhrase = (s: string): string => s.trim().split(/[\s_-]+/).map(stem).join(" ");
+
+/**
+ * Whole-word (or whole-phrase) search, case-insensitive. Matches the exact keyword with an optional plural "s", or
+ * the same words in another form ("statistics" finds "statistical"). Keywords with symbols (C++, CI/CD) match exactly.
+ */
 export function keywordInText(text: string, keyword: string): boolean {
   const kw = keyword.trim().toLowerCase().replace(/^#/, "");
   if (!kw) return false;
   const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![a-z0-9])${escaped}s?(?![a-z0-9])`, "i").test(text);
+  if (new RegExp(`(?<![a-z0-9])${escaped}s?(?![a-z0-9])`, "i").test(text)) return true;
+  if (!/^[a-z0-9]+(?:[\s_-]+[a-z0-9]+)*$/.test(kw)) return false;
+  // Split at punctuation first, so a phrase never matches across a comma or a full stop.
+  const wanted = ` ${stemPhrase(kw)} `;
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9\s_-]+/)
+    .some((part) => ` ${stemPhrase(part)} `.includes(wanted));
 }
 
 /** True when a keyword matches one of the tags or appears in the text. */
 export function keywordMatches(keyword: string, tags: readonly string[], text: string): boolean {
   const nk = normKw(keyword);
-  return tags.some((t) => normKw(t) === nk) || keywordInText(text, keyword);
+  const sk = stemPhrase(keyword);
+  return tags.some((t) => normKw(t) === nk || stemPhrase(t) === sk) || keywordInText(text, keyword);
 }
 
 export interface BulletMatch {

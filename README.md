@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.5.0.** Nine tools, 177 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.5.1.** Nine tools, 197 tests, CI on Ubuntu and Windows. Every write tool has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -98,7 +98,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 177 unit tests, no Google account needed
+npm test            # 197 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -198,6 +198,8 @@ score = round(100 x (0.7 x fit + 0.3 x flags))
 - `OK` always comes before `CAUTION`; the score orders postings within each. Postings with unknown fit (no keywords) come last in their group.
 - **The deadline is not in the score**: a near deadline must not lift a poor fit. It only breaks near-ties: scores within 5 points of the highest one in the group go soonest closing date first.
 - Required skills with no evidence in your profile are listed as gaps, never to be claimed.
+- Soft skills ("problem solving", "teamwork") are shown with the posting but never scored and never listed as gaps.
+- Unknown facts ("to check") lower the flags part slightly on purpose, because there is less certainty; this will be reviewed on real postings.
 - Without a profile file it still ranks, by flags only, and says so.
 
 The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
@@ -218,7 +220,7 @@ The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
 
 After the title, heading parts are recognised by what they look like: a part with a year or "present" is the dates, a URL is the link, the first other part is the organisation (or tech stack) and anything else is the location.
 
-The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, plural "s" allowed, ignoring spaces, dots and hyphens (`Power BI` = `power-bi`). It does not know synonyms, so `JS` and `JavaScript` are separate keywords.
+The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, ignoring spaces, dots and hyphens in tags (`Power BI` = `power-bi`). Common word forms match too (`statistics` = `statistical`, `model` = `modelling`): one ending is dropped when at least 4 letters remain. It does not know synonyms, so `JS` and `JavaScript` are separate keywords.
 
 ## Privacy and security
 
@@ -267,6 +269,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.4.3** (done): `list_applications`, dry-run previews that show the exact cell text, clearer notes when a company moves from watching.
 - **v0.4.4** (done): fixes from running v0.4.3 on the real tracker: `SKIP` in the Status column is respected, date rows typed under the watching list are not read as companies, and a warning when moving a company that already has an application.
 - **v0.5** (done): `rank_postings` and the `/rank` command, one explained score combining `check_red_flags` and `match_profile`; a warning when an Overview formula stops short of the last application.
+- **v0.5.1** (done): word forms in keyword matching, soft skills shown but never scored.
 - **v0.6** (next): `/apply`, a writer sub-agent and an independent reviewer sub-agent that rejects any claim not in the profile; export to `.docx`, PDF and plain text from one structured CV.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
