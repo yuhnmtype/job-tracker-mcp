@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.6.2.** Ten tools, 234 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.6.3.** Ten tools, 234 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -242,6 +242,28 @@ Files go to `JOB_TRACKER_OUTPUT`, or a `cv` folder next to your profile file, as
 
 The validator checks sources, numbers, terms and those verbs, **not meaning**: it cannot tell that "helped build" became "built". Read the CV before you send it.
 
+## Sub-agents and `/apply`
+
+In Claude Code, opened in this repo, `/apply` followed by a posting (link, text or screenshot) turns it into a checked CV:
+
+```
+posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you -> build_cv writes the files
+            (SKIP stops)                          ^  changes, once  |
+                                                  +-----------------+
+```
+
+| Who | Does | Tools |
+|---|---|---|
+| `cv-writer` | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv` |
+| `cv-reviewer` | Compares every line with its source for meaning, then checks relevance, gaps, order, spelling and length. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
+| You | Read the final text, the verdict and the gaps, and say whether to write the files and the tracker row | |
+
+The reviewer is separate because a writer tends to agree with its own wording. It sees the posting and the CV, not the writer's reasons, and it cannot build or change anything.
+
+`build_cv` stays the final gate: whatever the agents say, a CV with an unsourced line, an invented number or a forbidden term is never written. The agents' judgement is not covered by the tests, so read the CV before you send it.
+
+The agents live in `.claude/agents/` and the command in `.claude/commands/`. They expect the server to be registered as `job-tracker`.
+
 ## Privacy and security
 
 - The service account has no project roles; its only access is the one sheet you share with it.
@@ -299,7 +321,8 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.6a** (done, released as 0.6.0): `build_cv`, a CV builder that refuses claims not in the profile and writes `.docx`, PDF and plain text from one structured CV.
 - **v0.6.1** (done): `npm run verify`, whole-word matching for fields such as marketing, and headlines that may use the Target section.
 - **v0.6.2** (done): stricter headline sources, and no leadership verbs the sources do not use.
-- **v0.6b** (next): a writer sub-agent, an independent reviewer sub-agent and the `/apply` command.
+- **v0.6b** (done, released as 0.6.3): a writer sub-agent, an independent reviewer sub-agent and the `/apply` command.
+- **v0.6c** (next): a cover letter in `/apply`, under the same rules as the CV.
 - **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 
