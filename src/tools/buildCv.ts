@@ -1,10 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { CV_FORMATS, writeCvFiles, type CvFormat } from "../cv/output.ts";
+import { CV_FORMATS, writeCvFiles } from "../cv/output.ts";
 import { renderDocx } from "../cv/render/docx.ts";
 import { renderPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderTxt } from "../cv/render/txt.ts";
-import { cvStats, resolveCv, type ResolvedCv } from "../cv/resolve.ts";
+import { countWords, resolveCv } from "../cv/resolve.ts";
 import { cvSchema } from "../cv/schema.ts";
 import { validateCv } from "../cv/validate.ts";
 import { guard, listIssues, refusal, type Deps, type Outcome } from "./shared.ts";
@@ -19,10 +19,15 @@ export const buildCvInput = z.object({
   cv: cvSchema,
   formats: z.array(z.enum(CV_FORMATS)).min(1).default([...CV_FORMATS]).describe("Which files to write"),
   jobKeywords: jobKeywordsInput,
+  maxPages: z
+    .number()
+    .int()
+    .min(1)
+    .max(2)
+    .optional()
+    .describe("Refuse a CV whose PDF is longer: 1 for a one-page CV, 2 for an Indeed application. Left out, a CV over 2 pages only gets a warning"),
   dryRun: z.boolean().default(false).describe("Validate and return the plain-text CV without writing any file"),
 });
-
-const RENDER: Record<CvFormat, (cv: ResolvedCv) => string | Promise<Buffer>> = { docx: renderDocx, pdf: renderPdf, txt: renderTxt };
 
 export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>): Promise<Outcome> {
   const input = buildCvInput.parse(raw);
@@ -38,17 +43,24 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
   const odd = formats.includes("pdf") ? unsupportedInPdf(text) : [];
   if (odd.length > 0) warnings.push({ where: "pdf", message: `The PDF font cannot show ${odd.join(" ")}; they are simplified there.` });
 
+  const pdf = await renderPdf(cv);
+  if (pdf.pages > (input.maxPages ?? 2)) {
+    const issue = { where: "length", message: `The PDF has ${pdf.pages} A4 pages; the limit is ${input.maxPages ?? 2}. Shorten or drop the least relevant lines.` };
+    if (input.maxPages !== undefined) return refusal("CV", [issue], warnings, source);
+    warnings.push(issue);
+  }
+
   const report = [
-    `Words: ${cvStats(input.cv, profile).words}.`,
+    `Words: ${countWords(text)}. PDF pages: ${pdf.pages}.`,
     ...(warnings.length > 0 ? [`Warnings (${warnings.length}):`, ...listIssues(warnings)] : ["No warnings."]),
-    "The check covers sources, numbers, forbidden terms, tag-only skills and leadership verbs, not meaning: read the CV before sending it.",
+    "The check covers sources, numbers, forbidden terms, unsourced skills and leadership verbs, not meaning: read the CV before sending it.",
   ];
   if (input.dryRun) {
     return { ok: true, text: [`DRY RUN: CV for ${company} / ${role} is valid. Nothing was written.`, "", text, ...report].join("\n") };
   }
 
   // Render everything before writing, so a failed renderer leaves no half set behind.
-  const files = await Promise.all(formats.map(async (format) => ({ format, data: await RENDER[format](cv) })));
+  const files = await Promise.all(formats.map(async (format) => ({ format, data: format === "pdf" ? pdf.data : format === "docx" ? await renderDocx(cv) : text })));
   const paths = await writeCvFiles(deps.cvDir(), { name: cv.name, kind: "CV", company, date: deps.today() }, files);
   return { ok: true, text: [`CV for ${company} / ${role} written:`, ...paths.map((p) => `  ${p}`), "", ...report].join("\n") };
 }
@@ -58,7 +70,7 @@ export function registerBuildCv(server: McpServer, deps: Deps): void {
     "build_cv",
     {
       description:
-        "Validate a tailored CV against the user's master profile and write it as .docx, .pdf and .txt. Run match_profile first to choose the items, and get_profile for the ids. Cite the source ids for every bullet and line: you may select, shorten and reword, but never add a fact, number, date or skill the cited sources do not state, never name a skill the cited sources only carry as a #tag, and never say led, managed, owned or similar unless they do. Titles, organisations, dates, links and contact details are copied from the profile by id. Any error means no file is written; fix the text, never the facts. Pass the posting's keywords as jobKeywords, and use dryRun: true to preview. Never overwrites an existing CV.",
+        "Validate a tailored CV against the user's master profile and write it as .docx, .pdf and .txt. Run match_profile first to choose the items, and get_profile for the ids. Cite the source ids for every bullet and line: you may select, shorten and reword, but never add a fact, number, date or skill the cited sources do not state, never name a skill the text of the cited sources does not name (a #tag is not text), and never say led, managed, owned or similar unless they do. Titles, organisations, dates, links and contact details are copied from the profile by id. Any error means no file is written; fix the text, never the facts. Pass the posting's keywords as jobKeywords, and use dryRun: true to preview. Never overwrites an existing CV.",
       inputSchema: buildCvInput,
     },
     (input) => guard(() => runBuildCv(deps, input))

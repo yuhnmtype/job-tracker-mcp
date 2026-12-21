@@ -30,7 +30,7 @@ export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetter
   const letter = resolveLetter(doc, profile);
   const report = [
     `Words: ${letterWords(doc)}.`,
-    "The check covers sources, numbers, forbidden terms, tag-only skills and leadership verbs, not meaning: read it before sending it.",
+    "The check covers sources, numbers, forbidden terms, unsourced skills and leadership verbs, not meaning: read it before sending it.",
   ];
   if (doc.kind === "indeed-message") {
     return { ok: true, text: [`Indeed message for ${company} / ${role} is valid. No file is written for a message.`, "", renderLetterBody(letter), ...report].join("\n") };
@@ -39,14 +39,18 @@ export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetter
   const txt = renderLetterTxt(letter);
   const odd = unsupportedInPdf(txt);
   if (odd.length > 0) report.unshift(`Warning: the PDF font cannot show ${odd.join(" ")}; they are simplified there.`);
-  // Rendered on a dry run too: it fails when the letter is longer than one page.
   const pdf = await renderLetterPdf(letter);
+  if (pdf.pages > 1) {
+    const message = `The PDF has ${pdf.pages} A4 pages; the limit is 1. Use fewer or shorter paragraphs.`;
+    return refusal("Letter", [{ where: "length", message }], [], source);
+  }
+  report.unshift(`PDF pages: ${pdf.pages}.`);
   if (dryRun) {
     return { ok: true, text: [`DRY RUN: cover letter for ${company} / ${role} is valid. Nothing was written.`, "", txt, ...report].join("\n") };
   }
   const paths = await writeCvFiles(deps.cvDir(), { name: letter.name, kind: "Cover_Letter", company, date: deps.today() }, [
     { format: "docx", data: await renderLetterDocx(letter) },
-    { format: "pdf", data: pdf },
+    { format: "pdf", data: pdf.data },
     { format: "txt", data: txt },
   ]);
   return { ok: true, text: [`Cover letter for ${company} / ${role} written:`, ...paths.map((p) => `  ${p}`), "", ...report].join("\n") };

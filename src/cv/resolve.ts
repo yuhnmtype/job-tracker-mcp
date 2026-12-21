@@ -1,5 +1,4 @@
 import { isContact, type Profile } from "../profile/parse.ts";
-import { renderTxt } from "./render/txt.ts";
 import { cleanText, type CvDocument } from "./schema.ts";
 
 /** A CV with every profile reference filled in. All three renderers take this, so the files cannot differ in content. */
@@ -59,12 +58,3 @@ export function resolveCv(doc: CvDocument, profile: Profile): ResolvedCv {
 }
 
 export const countWords = (text: string): number => text.match(/[\p{L}\p{N}]\S*/gu)?.length ?? 0;
-
-/** Word count and estimated printed lines (wrapped at about 95 characters). */
-export function cvStats(doc: CvDocument, profile: Profile): { words: number; lines: number } {
-  const text = renderTxt(resolveCv(doc, profile));
-  return {
-    words: countWords(text),
-    lines: text.trim().split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 95)), 0),
-  };
-}

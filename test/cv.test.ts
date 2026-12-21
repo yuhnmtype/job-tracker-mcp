@@ -283,11 +283,6 @@ describe("validateCv: warnings", () => {
     assert.match(warned(cv([{ heading: "Work", items: [{ ref: JOB }] }])), /has no bullets/);
   });
 
-  it("warns when the CV is probably over two pages", () => {
-    const long = "Cleaned client records with Python ".repeat(145);
-    assert.match(warned(bullet(long)), /Probably over 2 A4 pages: 7\d\d words/);
-    assert.ok(!warned(bullet("Cleaned records")).includes("A4"));
-  });
 });
 
 describe("schema, contact and text", () => {
@@ -327,7 +322,7 @@ describe("build_cv", () => {
   it("writes the three files with the same content and a safe name", async () => {
     const out = await run("all", { cv: GOOD });
     assert.equal(out.ok, true, out.text);
-    assert.match(out.text, /Words: \d+\.\nNo warnings\./);
+    assert.match(out.text, /Words: \d+\. PDF pages: 1\.\nNo warnings\./);
     const folder = join(dir, "all", `${TODAY}-acme-co`);
     const stem = join(folder, "Sam_Example_CV_Acme_Co");
     assert.deepEqual((await readdir(folder)).sort(), ["docx", "pdf", "txt"].map((f) => `${basename(stem)}.${f}`));
@@ -365,6 +360,22 @@ describe("build_cv", () => {
     assert.equal(out.ok, true);
     assert.match(out.text, /DRY RUN[\s\S]*EXPERIENCE\nData Analyst/);
     assert.equal(await exists("dry"), false);
+  });
+
+  it("counts the PDF's real pages, warns over 2 and refuses over maxPages", async () => {
+    const long = (times: number) => bullet("Cleaned client records with Python ".repeat(times));
+    const short = await run("pages", { cv: GOOD, dryRun: true, maxPages: 1 });
+    assert.match(short.text, /PDF pages: 1\.\nNo warnings/);
+    const two = { cv: long(200), dryRun: true };
+    assert.match((await run("pages", two)).text, /PDF pages: 2\.\nNo warnings/);
+    assert.equal((await run("pages", { ...two, maxPages: 2 })).ok, true);
+    const refused = await run("pages", { cv: long(200), maxPages: 1 });
+    assert.equal(refused.ok, false);
+    assert.match(refused.text, /CV refused[\s\S]*The PDF has 2 A4 pages; the limit is 1/);
+    const three = await run("pages", { cv: long(400), dryRun: true });
+    assert.equal(three.ok, true);
+    assert.match(three.text, /Warnings \(1\):\n  - \[length\] The PDF has 3 A4 pages; the limit is 2/);
+    assert.equal(await exists("pages"), false);
   });
 
   it("keeps a hostile company name inside the output folder", async () => {

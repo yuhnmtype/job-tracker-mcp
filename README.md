@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.0.** Eleven tools, 245 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.1.** Eleven tools, 246 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -101,7 +101,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 245 unit tests, no Google account needed
+npm test            # 246 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -234,19 +234,19 @@ The CV is **refused**, and no file is written, when:
 - a line has no source, cites an unknown id, or credits an item with another item's work;
 - a number, percentage, amount, year or month is not in the cited sources (`1,500` = `1500`, `£25,878` = `25878`). The headline may use any item or line that is in the CV, plus your Target and Work authorisation lines. A Skills line the CV does not show cannot back it;
 - a text uses a term from your "Never claim" list that its sources do not state. Terms come from what each line denies: "No UK driving licence" gives `driving licence` and `licence`. A term the text itself denies within the 3 words before it is allowed ("not a real-world predictor", but not "not only Azure");
-- a text names a skill that its sources carry only as a `#tag`. Tags help matching; they do not license wording;
+- a line, bullet or headline names a skill that the text of its sources does not state. The skills it knows are your own `#tags`, the terms in your Skills section and the posting's `jobKeywords`; other words are not checked. So "with Docker" needs a source that says Docker, even if your Skills section lists it. A source that only carries the `#tag` is not enough: tags help matching, they do not license wording. The title and tech stack of the cited item do count;
 - a text says led, managed, owned, headed, spearheaded, directed, supervised, mentored, architected or founded, in any form, and its sources do not use that verb;
 - a text uses one of the posting's `jobKeywords` that has no evidence in the profile.
 
-It is built **with a warning** when it is probably over two A4 pages (more than 700 words or about 100 lines), a source is used by two bullets, or an item has no bullets.
+It is built **with a warning** when its PDF is over two A4 pages, a source is used by two bullets, or an item has no bullets. The PDF is rendered on a dry run too, so the page count in the report is the real one (Word may break pages slightly differently). With `maxPages` (1 or 2) a longer CV is refused instead.
 
 Files go to `JOB_TRACKER_OUTPUT`, or a `cv` folder next to your profile file, as `<date>-<company>/<Name>_CV_<Company>.docx` (and `.pdf`, `.txt`). An existing CV is never overwritten; the next one gets `-2`. The layout is A4, one column, with no tables, photo or date of birth.
 
-The validator checks sources, numbers, terms, tags and those verbs, **not meaning**: it cannot tell that "helped build" became "built". Read the CV before you send it.
+The validator checks sources, numbers, terms, skills and those verbs, **not meaning**: it cannot tell that "helped build" became "built". Read the CV before you send it.
 
 ## Letters
 
-`build_letter` takes a letter as paragraphs, each citing the profile ids it is based on, and applies **the same rules as the CV**: numbers, "Never claim" terms, tag-only skills, leadership verbs and gap keywords. It knows two kinds:
+`build_letter` takes a letter as paragraphs, each citing the profile ids it is based on, and applies **the same rules as the CV**: numbers, "Never claim" terms, unsourced skills, leadership verbs and gap keywords. It knows two kinds:
 
 | | Cover letter | Indeed message |
 |---|---|---|
@@ -280,6 +280,8 @@ posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you: 
 | `letter-writer` | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter` |
 | `cv-reviewer` | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
 | You | Read the final texts, the verdicts and the gaps, say whether it is an Indeed application, and whether to write the files and the tracker row | |
+
+Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round; style points are shown to you as suggestions.
 
 The reviewer is separate because a writer tends to agree with its own wording. It sees the posting and the document, not the writer's reasons, and it cannot build or change anything.
 
@@ -347,6 +349,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.6b** (done, released as 0.6.3): a writer sub-agent, an independent reviewer sub-agent and the `/apply` command.
 - **v0.6.4** (done): tag-only skills are refused, and a denied "Never claim" term is allowed.
 - **v0.6c** (done, released as 0.7.0): `build_letter`, and a cover letter or Indeed message in `/apply`, under the same rules as the CV.
+- **v0.7.1** (done): every skill named must be in the cited text, the PDF's real page count, and a third review round only for content.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type * as z from "zod/v4";
 import { letterSchema, resolveLetter, validateLetter } from "../src/cv/letter.ts";
-import { renderLetterPdf } from "../src/cv/render/pdf.ts";
 import { renderLetterBody } from "../src/cv/render/txt.ts";
 import { parseProfile } from "../src/profile/parse.ts";
 import { runBuildLetter, type buildLetterInput } from "../src/tools/buildLetter.ts";
@@ -155,8 +154,10 @@ describe("build_letter", () => {
   });
 
   it("refuses a cover letter longer than one page", async () => {
-    const one = resolveLetter(letterSchema.parse(GOOD), profile);
-    await assert.doesNotReject(renderLetterPdf(one));
-    await assert.rejects(renderLetterPdf({ ...one, paragraphs: Array(50).fill("Short.") }), /fills 2 A4 pages/);
+    assert.match((await run("none", { letter: GOOD, dryRun: true })).text, /PDF pages: 1\./);
+    const paragraphs = Array.from({ length: 50 }, () => padding(6));
+    const out = await run("none", { letter: { ...GOOD, paragraphs } });
+    assert.equal(out.ok, false);
+    assert.match(out.text, /\[length\] The PDF has 2 A4 pages; the limit is 1/);
   });
 });

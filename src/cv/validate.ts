@@ -1,6 +1,6 @@
 import { escapeRegExp, keywordInText, matchProfile, normKw } from "../profile/match.ts";
 import { allTags, isContact, isNeverClaim, type Item, type Profile, type Section } from "../profile/parse.ts";
-import { contactOf, cvStats } from "./resolve.ts";
+import { contactOf } from "./resolve.ts";
 import { cleanText, type CvDocument } from "./schema.ts";
 
 export interface Issue {
@@ -12,13 +12,6 @@ export interface Validation {
   errors: Issue[];
   warnings: Issue[];
 }
-
-/**
- * Length budget for two A4 pages. Words: 700, the top of the usual 600-700 range. Lines: about 50 per page with the
- * margins and font size used in render/pdf.ts, counting wrapped lines at about 95 characters. It is an estimate.
- */
-export const MAX_WORDS = 700;
-export const MAX_LINES = 100;
 
 const NUMBER_WORDS = new Map<string, number>([
   ..."two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
@@ -360,14 +353,5 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
     if (places.length > 1) warnings.push({ where: id, message: `Cited by ${places.length} bullets: ${places.join("; ")}.` });
   }
   errors.push(...missingName(profile));
-  if (errors.length === 0) {
-    const { words, lines } = cvStats(doc, profile);
-    if (words > MAX_WORDS || lines > MAX_LINES) {
-      warnings.push({
-        where: "length",
-        message: `Probably over 2 A4 pages: ${words} words, about ${lines} lines (budget ${MAX_WORDS} words, ${MAX_LINES} lines).`,
-      });
-    }
-  }
   return { errors, warnings };
 }

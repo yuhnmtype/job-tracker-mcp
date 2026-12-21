@@ -14,23 +14,28 @@ const pdfText = (text: string): string => [...text].map((c) => (SUPPORTED.has(c)
 
 const MARGIN = 50;
 
+export interface Pdf {
+  data: Buffer;
+  pages: number;
+}
+
 /** An empty A4 page and the promise of the finished file. */
-function open(title: string, author: string): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
+function open(title: string, author: string): { doc: PDFKit.PDFDocument; done: Promise<Pdf> } {
   const doc = new PDFDocument({ size: "A4", margin: MARGIN, lang: "en-GB", info: { Title: title, Author: author } });
-  const done = new Promise<Buffer>((resolve, reject) => {
+  let pages = 1; // the first page exists before anyone can listen
+  doc.on("pageAdded", () => pages++);
+  const done = new Promise<Pdf>((resolve, reject) => {
     const chunks: Buffer[] = [];
     doc.on("data", (c: Buffer) => chunks.push(c));
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("end", () => resolve({ data: Buffer.concat(chunks), pages }));
     doc.on("error", reject);
   });
   return { doc, done };
 }
 
-/** One page with the CV's fonts. A longer letter is refused. */
-export async function renderLetterPdf(l: ResolvedLetter): Promise<Buffer> {
+/** The same page and fonts as the CV. */
+export function renderLetterPdf(l: ResolvedLetter): Promise<Pdf> {
   const { doc, done } = open(`${l.name} cover letter`, l.name);
-  let pages = 1;
-  doc.on("pageAdded", () => pages++);
   doc.font("Helvetica-Bold").fontSize(18).text(pdfText(l.name));
   doc.font("Helvetica").fontSize(10.5);
   if (l.contact) doc.text(pdfText(l.contact));
@@ -38,13 +43,11 @@ export async function renderLetterPdf(l: ResolvedLetter): Promise<Buffer> {
   for (const text of [l.greeting, ...l.paragraphs, l.signOff]) doc.text(pdfText(text)).moveDown(0.8);
   doc.text(pdfText(l.name));
   doc.end();
-  const pdf = await done;
-  if (pages > 1) throw new Error(`The cover letter fills ${pages} A4 pages; the limit is one. Use fewer or shorter paragraphs. Nothing was written.`);
-  return pdf;
+  return done;
 }
 
 /** PDF: A4, one column, built-in Helvetica, real text. */
-export function renderPdf(cv: ResolvedCv): Promise<Buffer> {
+export function renderPdf(cv: ResolvedCv): Promise<Pdf> {
   const { doc, done } = open(`${cv.name} CV`, cv.name);
 
   const regular = () => doc.font("Helvetica").fontSize(10.5);

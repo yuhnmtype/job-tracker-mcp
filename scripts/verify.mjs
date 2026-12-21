@@ -278,6 +278,24 @@ async function liveChecks(configFile) {
     assert.ok(!ok && /\[headline\].*Power BI/.test(text), text);
     return text;
   });
+  check("build_cv refuses a Skills entry the cited bullet does not state", async () => {
+    const { profile } = await deps.loadProfile();
+    const { text: bulletText } = profile.sections.find((s) => s.key.includes("experience") && s.items.length > 0).items[0].bullets[0];
+    const skills = profile.sections.filter((s) => s.key.includes("skill")).flatMap((s) => s.loose);
+    const skill = skills
+      .flatMap((b) => b.text.replace(/^[^:]*:/, "").split(/[,()]/))
+      .map((t) => t.trim())
+      .find((t) => /^[A-Z][A-Za-z]+$/.test(t) && !bulletText.toLowerCase().includes(t.toLowerCase()));
+    assert.ok(skill, "No one-word skill to try");
+    const { ok, text } = await tryCv({ experience: (t) => `${flipFirstWord(t)} with ${skill}` });
+    assert.ok(!ok && text.includes(`Mentions "${skill}", which the`), text);
+    return text;
+  });
+  check("build_cv reports the PDF page count", async () => {
+    const { text } = await tryCv({ experience: flipFirstWord });
+    assert.match(text, /PDF pages: 1\./);
+    return text;
+  });
   check("build_cv refuses an unproven \"Led\"", async () => {
     let source = "";
     const { ok, text } = await tryCv({ experience: (t) => ((source = t), t.replace(/^\S+/, "Led")) });
