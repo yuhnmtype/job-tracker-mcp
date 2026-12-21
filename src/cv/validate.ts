@@ -1,5 +1,5 @@
-import { keywordInText, matchProfile } from "../profile/match.ts";
-import { isContact, isNeverClaim, type Item, type Profile } from "../profile/parse.ts";
+import { escapeRegExp, keywordInText, matchProfile, normKw } from "../profile/match.ts";
+import { allTags, isContact, isNeverClaim, type Item, type Profile, type Section } from "../profile/parse.ts";
 import { contactOf, cvStats } from "./resolve.ts";
 import { cleanText, type CvDocument } from "./schema.ts";
 
@@ -172,9 +172,29 @@ function unprovenLeadVerbs(text: string, evidence: string): string[] {
 
 export const itemText = (it: Item): string => [it.title, it.org, it.location, it.dates, it.link].filter(Boolean).join(" | ");
 
+/**
+ * The profile's own skill words: every tag and every term in the Skills lines ("Data: MySQL, SQLite" gives MySQL and
+ * SQLite; the label is not a skill). `names` holds the capitalised first word of a longer term ("Docker Compose" ->
+ * "Docker"), which counts only with that capital: "power" is not "Power BI".
+ */
+function skillVocabulary(sections: Section[]): { terms: string[]; names: string[] } {
+  const terms = allTags({ sections, warnings: [] });
+  const names: string[] = [];
+  for (const { text } of sections.filter((s) => s.key.includes("skill")).flatMap((s) => s.loose)) {
+    const [, label = "", list = ""] = /^([^:,()]+:\s)?(.*)$/.exec(text)!;
+    list.split(/[,:;()]+/).map((t) => t.trim()).filter(Boolean).forEach((term, i) => {
+      terms.push(term);
+      // Without a label the first capital only starts the line.
+      const name = label || i > 0 ? /^([A-Z][\w+#.]*)\s/.exec(term)?.[1] : undefined;
+      if (name) names.push(name);
+    });
+  }
+  return { terms, names };
+}
+
 /** A tag the way the text writes it: "power-bi" -> "Power BI". */
 const asWritten = (text: string, tag: string): string =>
-  new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[_-]/g, "[\\s_-]"), "i").exec(text)?.[0] ?? tag;
+  new RegExp(escapeRegExp(tag).replace(/[_-]/g, "[\\s_-]"), "i").exec(text)?.[0] ?? tag;
 
 /** A profile line that may be cited. */
 export interface Fact {
@@ -188,11 +208,14 @@ export interface Fact {
 interface Evidence {
   /** Backs numbers, terms and verbs. */
   text: string;
+  /** Tags of the sources: these words get a message of their own. */
   tags?: Iterable<string>;
   /** Items the text belongs to. Their titles excuse a Never claim term, and their headings a tagged skill. */
   items?: Item[];
   /** Backs numbers only, e.g. what the posting says about the employer. */
   numbers?: string;
+  /** False for a section heading, which names a group and claims nothing about one line. */
+  checkSkills?: boolean;
 }
 
 /** The rules every generated text follows, in a CV or a letter. */
@@ -206,6 +229,9 @@ export function createChecker(profile: Profile, jobKeywords: string[] = []) {
   }
   const never = neverClaimTerms(profile);
   const gaps = matchProfile(profile, jobKeywords, { maxItems: 0, bulletsPerItem: 0 }).gaps;
+  const { terms, names } = skillVocabulary(usable);
+  // Longest first, so "Docker Compose" is reported once and not again as "Docker". Gaps have a message of their own.
+  const vocabulary = [...new Set([...terms, ...jobKeywords.map((k) => k.trim()).filter((k) => k && !gaps.includes(k))])].sort((a, b) => b.length - a.length);
 
   /** Look up the cited ids. With any error the text itself is not worth checking: every number would look invented. */
   const readSources = (where: string, line: { text: string; sources: string[] }): { cited: Map<string, Fact>; errors: Issue[] } => {
@@ -221,7 +247,7 @@ export function createChecker(profile: Profile, jobKeywords: string[] = []) {
     return { cited, errors };
   };
 
-  const checkText = (where: string, raw: string, { text: evidence, tags = [], items = [], numbers = "" }: Evidence): Issue[] => {
+  const checkText = (where: string, raw: string, { text: evidence, tags = [], items = [], numbers = "", checkSkills = true }: Evidence): Issue[] => {
     const messages: string[] = [];
     const text = cleanText(raw);
     const known = numberTokens(`${evidence}\n${numbers}`);
@@ -232,9 +258,20 @@ export function createChecker(profile: Profile, jobKeywords: string[] = []) {
     const claimed = never.filter((t) => states(text, t) && !states(allowed, t) && !isNegated(text, t));
     if (claimed.length > 0) messages.push(`Uses "Never claim" term(s) that the cited sources do not state: ${claimed.join(", ")}.`);
     const stated = [evidence, ...items.map(itemText)].join("\n");
-    for (const tag of new Set(tags)) {
-      if (states(text, tag) && !states(stated, tag)) {
-        messages.push(`Mentions "${asWritten(text, tag)}", which the sources only tag; say it in the profile text first.`);
+    if (checkSkills) {
+      const mentioned = [
+        ...vocabulary.filter((t) => states(text, t)),
+        ...names.filter((n) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(n)}(?![\\p{L}\\p{N}])`, "u").test(text)),
+      ].filter((t) => !states(stated, t));
+      const reported: string[] = [];
+      for (const term of mentioned) {
+        const written = asWritten(text, term);
+        if (reported.some((r) => keywordInText(r, written))) continue;
+        reported.push(written);
+        const tagged = [...tags].some((t) => normKw(t) === normKw(term));
+        messages.push(
+          `Mentions "${written}", which ${tagged ? "the sources only tag; say it in the profile text first" : "the cited sources do not state"}.`
+        );
       }
     }
     for (const verb of unprovenLeadVerbs(text, evidence)) {
@@ -254,7 +291,7 @@ export const missingName = (profile: Profile): Issue[] =>
 
 /**
  * Check a CV document against the profile. Pure. Any error means the CV must not be built.
- * It proves where each line comes from and catches invented numbers, forbidden terms, tag-only skills and leadership
+ * It proves where each line comes from and catches invented numbers, forbidden terms, unsourced skills and leadership
  * claims. It cannot judge whether a reworded sentence still means the same, so someone still has to read it.
  */
 export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: string[] = []): Validation {
@@ -296,7 +333,7 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
   };
 
   for (const section of doc.sections) {
-    errors.push(...checkText(`${section.heading} > heading`, section.heading, { text: "" }));
+    errors.push(...checkText(`${section.heading} > heading`, section.heading, { text: "", checkSkills: false }));
     if (section.items.length + section.lines.length === 0) warnings.push({ where: section.heading, message: "The section is empty." });
     for (const { ref, bullets } of section.items) {
       const where = `${section.heading} > ${ref}`;

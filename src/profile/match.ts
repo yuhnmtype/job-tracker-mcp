@@ -3,6 +3,8 @@ import { isContact, isNeverClaim, type Bullet, type Item, type Profile } from ".
 /** Lowercase and drop spaces, dots, hyphens and underscores, so "Power BI", "power-bi" and "power_bi" compare equal. */
 export const normKw = (s: string): string => s.toLowerCase().replace(/^#/, "").replace(/[\s._-]+/g, "");
 
+export const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Longest first. "ies" becomes "y" and the "ic" family becomes "ic", so "Pythonic" is not "Python" and "graphics" is
 // not "graphs"; every other ending is dropped.
 const ENDINGS = ["ically", "ical", "ally", "ings", "ics", "ies", "ing", "al", "ic", "es", "ed", "s"];
@@ -33,7 +35,7 @@ const stemPhrase = (s: string): string => s.trim().split(/[\s_-]+/).map(stem).jo
 export function keywordInText(text: string, keyword: string): boolean {
   const kw = keyword.trim().toLowerCase().replace(/^#/, "");
   if (!kw) return false;
-  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(kw);
   if (new RegExp(`(?<![a-z0-9])${escaped}s?(?![a-z0-9])`, "i").test(text)) return true;
   if (!/^[a-z0-9]+(?:[\s_-]+[a-z0-9]+)*$/.test(kw)) return false;
   // Split at punctuation first, so a phrase never matches across a comma or a full stop.

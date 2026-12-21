@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { keywordInText } from "../profile/match.ts";
+import { escapeRegExp, keywordInText } from "../profile/match.ts";
 import type { Profile } from "../profile/parse.ts";
 import { contactOf, countWords } from "./resolve.ts";
 import { cleanText, sources, target } from "./schema.ts";
@@ -45,7 +45,7 @@ function salutation(doc: LetterDocument): { recipient?: string; greeting: string
 
 /** The name on its own, never as part of a longer word. */
 const wholeName = (name: string): RegExp =>
-  new RegExp(`(?<![\\p{L}\\p{N}])${cleanText(name).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "gu");
+  new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(cleanText(name))}(?![\\p{L}\\p{N}])`, "gu");
 
 const signOffOf = (doc: LetterDocument): string => cleanText(doc.signOff ?? salutation(doc).signOffs[0]!).replace(/,$/, "");
 

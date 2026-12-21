@@ -208,6 +208,27 @@ describe("validateCv: errors", () => {
     assert.equal(check("Machine learning in Python", "Degree | Python, SQL | 2026", tagged), "");
   });
 
+  it("refuses a skill of the profile that the cited sources do not state", () => {
+    const p = parseProfile(PROFILE.replace("- Tools: Git", "- Tools: Git, Docker Compose (local use), Power BI").replace("tests for a statistical model", "tests for a statistical model #unit-testing"));
+    const check = (doc: CvInput, keywords?: string[]) => validateCv(cvSchema.parse(doc), p, keywords).errors.map((e) => `${e.where}: ${e.message}`).join("\n");
+    const unstated = (word: string) => new RegExp(`Mentions "${word}", which the cited sources do not state`);
+    assert.match(check(bullet("Cleaned records with Docker")), unstated("Docker"));
+    assert.match(check(bullet("Cleaned records with TypeScript")), unstated("TypeScript"));
+    assert.match(check(bullet("Cleaned records with unit testing")), unstated("unit testing"));
+    assert.match(check({ ...bullet("Cleaned records"), headline: "Analyst who uses Docker" }), /^headline: Mentions "Docker"/);
+    // One message for the whole name, not one more for "Docker".
+    assert.equal(check(bullet("Cleaned records with Docker Compose")).split("\n").length, 1);
+
+    const skills = (text: string, source: string) => cv([{ heading: "Skills in Git", lines: [{ text, sources: [source] }] }]);
+    assert.equal(check(skills("Docker Compose, Docker", "skills#2")), "");
+    assert.match(check(skills("Python, Git", "skills#1")), unstated("Git"));
+
+    // Ordinary words, a lower-case "power" and the label "Tools" are not skills.
+    assert.equal(check(bullet("Cleaned records carefully with power tools")), "");
+    // A keyword the profile has elsewhere must be in this line's source too.
+    assert.match(check(bullet("Cleaned records with web development"), ["web development"]), unstated("web development"));
+  });
+
   it("allows a Never claim term that the text itself negates, but not \"not only\"", () => {
     const p = parseProfile(PROFILE.replace("- No UK driving", "- Not a real-world predictor\n- No UK driving"));
     const check = (text: string) => validateCv(cvSchema.parse(bullet(text)), p).errors.map((e) => e.message).join();
