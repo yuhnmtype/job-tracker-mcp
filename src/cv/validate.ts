@@ -122,6 +122,27 @@ export function neverClaimTerms(profile: Profile): string[] {
 const spelling = (s: string): string => s.normalize("NFKC").replace(/licens/gi, "licenc");
 const states = (text: string, term: string): boolean => keywordInText(spelling(text), spelling(term));
 
+// "not only Azure but..." claims Azure, and so does "not Docker but Azure".
+const NEGATION_BREAKER = /\b(?:only|just|merely|also|but)\b/i;
+
+/** True when each use of the term has one negator within the 3 words before it ("no Azure"), in the same clause. */
+function isNegated(text: string, term: string): boolean {
+  const words = text.split(" ");
+  const longest = term.split(/[\s_-]+/).length;
+  let uses = 0;
+  for (let at = 0; at < words.length; at++) {
+    const from = (start: number, n: number) => words.slice(start, at + n).join(" ");
+    const isUse = Array.from({ length: longest }, (_, i) => i + 1).some((n) => states(from(at, n), term) && !states(from(at + 1, n), term));
+    if (!isUse) continue;
+    uses++;
+    // Punctuation ends the clause: "I do not drive. Azure certified" claims Azure.
+    const before = words.slice(Math.max(0, at - 3), at).join(" ").split(/[.,;:!?()](?:\s|$)|(?:^|\s)[-–—](?:\s|$)/).at(-1)!;
+    const negators = before.match(new RegExp(NEGATOR, "gi"))?.length ?? 0;
+    if (negators !== 1 || NEGATION_BREAKER.test(before)) return false;
+  }
+  return uses > 0;
+}
+
 // Verbs that claim leadership or ownership, by form. "found" is left out: it is usually the past of "find".
 const LEAD_VERBS = [
   "lead leads led leading leader",
@@ -149,91 +170,139 @@ function unprovenLeadVerbs(text: string, evidence: string): string[] {
   );
 }
 
-const itemText = (it: Item): string => [it.title, it.org, it.location, it.dates, it.link].filter(Boolean).join(" | ");
+export const itemText = (it: Item): string => [it.title, it.org, it.location, it.dates, it.link].filter(Boolean).join(" | ");
+
+/** A tag the way the text writes it: "power-bi" -> "Power BI". */
+const asWritten = (text: string, tag: string): string =>
+  new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[_-]/g, "[\\s_-]"), "i").exec(text)?.[0] ?? tag;
+
+/** A profile line that may be cited. */
+export interface Fact {
+  text: string;
+  /** Its own tags and those of its item. They help matching, but are no licence for wording. */
+  tags: string[];
+  item?: Item;
+}
+
+/** What a text may be based on. */
+interface Evidence {
+  /** Backs numbers, terms and verbs. */
+  text: string;
+  tags?: Iterable<string>;
+  /** Items the text belongs to. Their titles excuse a Never claim term, and their headings a tagged skill. */
+  items?: Item[];
+}
+
+/** The rules every generated text follows, in a CV or a letter. */
+export function createChecker(profile: Profile, jobKeywords: string[] = []) {
+  // Contact and "Never claim" are never evidence, so their ids count as unknown.
+  const usable = profile.sections.filter((s) => !isContact(s) && !isNeverClaim(s));
+  const facts = new Map<string, Fact>();
+  for (const s of usable) {
+    for (const b of s.loose) facts.set(b.id, { text: b.text, tags: b.tags });
+    for (const it of s.items) for (const b of it.bullets) facts.set(b.id, { text: b.text, tags: [...b.tags, ...it.tags], item: it });
+  }
+  const never = neverClaimTerms(profile);
+  const gaps = matchProfile(profile, jobKeywords, { maxItems: 0, bulletsPerItem: 0 }).gaps;
+
+  /** Look up the cited ids. With any error the text itself is not worth checking: every number would look invented. */
+  const readSources = (where: string, line: { text: string; sources: string[] }): { cited: Map<string, Fact>; errors: Issue[] } => {
+    const errors: Issue[] = [];
+    const cited = new Map<string, Fact>();
+    if (!cleanText(line.text)) errors.push({ where, message: "The text is empty." });
+    if (line.sources.length === 0) errors.push({ where, message: "No sources. Cite the profile bullet(s) this text is based on." });
+    for (const id of new Set(line.sources)) {
+      const fact = facts.get(id);
+      if (fact) cited.set(id, fact);
+      else errors.push({ where, message: `Unknown source "${id}". Use the ids shown by get_profile (a bullet or list line, ending in #n).` });
+    }
+    return { cited, errors };
+  };
+
+  const checkText = (where: string, raw: string, { text: evidence, tags = [], items = [] }: Evidence): Issue[] => {
+    const messages: string[] = [];
+    const text = cleanText(raw);
+    const known = numberTokens(evidence);
+    for (const [token, written] of numberTokens(text)) {
+      if (!known.has(token)) messages.push(`"${written}" is not in the cited sources.`);
+    }
+    const allowed = [evidence, ...items.map((it) => it.title)].join("\n");
+    const claimed = never.filter((t) => states(text, t) && !states(allowed, t) && !isNegated(text, t));
+    if (claimed.length > 0) messages.push(`Uses "Never claim" term(s) that the cited sources do not state: ${claimed.join(", ")}.`);
+    const stated = [evidence, ...items.map(itemText)].join("\n");
+    for (const tag of new Set(tags)) {
+      if (states(text, tag) && !states(stated, tag)) {
+        messages.push(`Mentions "${asWritten(text, tag)}", which the sources only tag; say it in the profile text first.`);
+      }
+    }
+    for (const verb of unprovenLeadVerbs(text, evidence)) {
+      messages.push(`Says "${verb}" but the sources do not. Use a verb the sources support.`);
+    }
+    const missing = gaps.filter((k) => states(text, k));
+    if (missing.length > 0) messages.push(`Uses job keyword(s) with no evidence in the profile: ${missing.join(", ")}.`);
+    return messages.map((message) => ({ where, message }));
+  };
+
+  return { usable, readSources, checkText };
+}
+
+/** Every document is signed with the profile's name. */
+export const missingName = (profile: Profile): Issue[] =>
+  contactOf(profile).name ? [] : [{ where: "contact", message: 'The profile has no "- Name: ..." line in its Contact section.' }];
 
 /**
  * Check a CV document against the profile. Pure. Any error means the CV must not be built.
- * It proves where each line comes from and catches invented numbers, forbidden terms and leadership claims. It cannot judge whether a
- * reworded sentence still means the same, so someone still has to read it.
+ * It proves where each line comes from and catches invented numbers, forbidden terms, tag-only skills and leadership
+ * claims. It cannot judge whether a reworded sentence still means the same, so someone still has to read it.
  */
 export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: string[] = []): Validation {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
 
-  // Contact and "Never claim" are never evidence, so their ids count as unknown.
-  const usable = profile.sections.filter((s) => !isContact(s) && !isNeverClaim(s));
+  const { usable, readSources, checkText } = createChecker(profile, jobKeywords);
   const items = new Map(usable.flatMap((s) => s.items).map((it) => [it.id, it]));
-  const facts = new Map<string, { text: string; item?: Item }>();
-  for (const s of usable) {
-    for (const b of s.loose) facts.set(b.id, { text: b.text });
-    for (const it of s.items) for (const b of it.bullets) facts.set(b.id, { text: b.text, item: it });
-  }
-
-  const never = neverClaimTerms(profile);
-  const gaps = matchProfile(profile, jobKeywords, { maxItems: 0, bulletsPerItem: 0 }).gaps;
-
-  /** `evidence` backs numbers and terms. `titles` only excuse a Never claim term: the CV prints them anyway. */
-  const checkText = (where: string, raw: string, evidence: string, titles = "") => {
-    const text = cleanText(raw);
-    const known = numberTokens(evidence);
-    for (const [token, written] of numberTokens(text)) {
-      if (!known.has(token)) errors.push({ where, message: `"${written}" is not in the cited sources.` });
-    }
-    const allowed = `${evidence}\n${titles}`;
-    const claimed = never.filter((t) => states(text, t) && !states(allowed, t));
-    if (claimed.length > 0) {
-      errors.push({ where, message: `Uses "Never claim" term(s) that the cited sources do not state: ${claimed.join(", ")}.` });
-    }
-    for (const verb of unprovenLeadVerbs(text, evidence)) {
-      errors.push({ where, message: `Says "${verb}" but the sources do not. Use a verb the sources support.` });
-    }
-    const missing = gaps.filter((k) => states(text, k));
-    if (missing.length > 0) errors.push({ where, message: `Uses job keyword(s) with no evidence in the profile: ${missing.join(", ")}.` });
-  };
 
   const citedBy = new Map<string, string[]>();
+  /** What the headline may draw on. */
   const used = new Set<string>();
+  const usedTags = new Set<string>();
+  const use = (text: string, tags: string[]) => {
+    used.add(text);
+    tags.forEach((t) => usedTags.add(t));
+  };
 
   const checkLine = (where: string, line: { text: string; sources: string[] }, ref?: string) => {
-    if (!cleanText(line.text)) errors.push({ where, message: "The text is empty." });
-    if (line.sources.length === 0) {
-      errors.push({ where, message: "No sources. Cite the profile bullet(s) this text is based on." });
-      return;
-    }
-    const evidence: string[] = [];
-    const titles: string[] = [];
-    let allKnown = true;
-    for (const id of new Set(line.sources)) {
-      const fact = facts.get(id);
-      if (!fact) {
-        allKnown = false;
-        errors.push({ where, message: `Unknown source "${id}". Use the ids shown by get_profile (a bullet or list line, ending in #n).` });
-        continue;
-      }
-      if (ref !== undefined && items.has(ref) && fact.item?.id !== ref) {
+    const { cited, errors: problems } = readSources(where, line);
+    errors.push(...problems);
+    for (const [id, { text, tags, item }] of cited) {
+      if (ref !== undefined && items.has(ref) && item?.id !== ref) {
         errors.push({ where, message: `Source "${id}" does not belong to ${ref}, so this would credit the work to the wrong item.` });
       }
-      evidence.push(fact.text);
-      used.add(fact.text);
-      if (fact.item) {
-        titles.push(fact.item.title);
-        used.add(itemText(fact.item));
-      }
+      use(text, tags);
+      if (item) use(itemText(item), item.tags);
       if (ref !== undefined) citedBy.set(id, [...(citedBy.get(id) ?? []), where]);
     }
-    // With an unknown source every number would look invented: report only the real problem.
-    if (allKnown) checkText(where, line.text, evidence.join("\n"), titles.join("\n"));
+    if (problems.length > 0) return;
+    const sources = [...cited.values()];
+    errors.push(
+      ...checkText(where, line.text, {
+        text: sources.map((f) => f.text).join("\n"),
+        tags: sources.flatMap((f) => f.tags),
+        items: sources.flatMap((f) => f.item ?? []),
+      })
+    );
   };
 
   for (const section of doc.sections) {
-    checkText(`${section.heading} > heading`, section.heading, "");
+    errors.push(...checkText(`${section.heading} > heading`, section.heading, { text: "" }));
     if (section.items.length + section.lines.length === 0) warnings.push({ where: section.heading, message: "The section is empty." });
     for (const { ref, bullets } of section.items) {
       const where = `${section.heading} > ${ref}`;
       const item = items.get(ref);
       if (item) {
         // The headline may draw on everything the profile says about an item that is in the CV.
-        [itemText(item), ...item.bullets.map((b) => b.text)].forEach((t) => used.add(t));
+        use(itemText(item), item.tags);
+        item.bullets.forEach((b) => use(b.text, b.tags));
       } else {
         errors.push({ where, message: `Unknown item "${ref}". Use the ids shown by get_profile.` });
       }
@@ -245,15 +314,13 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
   if (doc.headline) {
     // These lines back the headline although the CV never shows them. Others (Skills...) count only when the CV does.
     const loose = usable.filter((s) => /^(?:target|workauthori)/.test(s.key)).flatMap((s) => s.loose.map((b) => b.text));
-    checkText("headline", doc.headline, [...used, ...loose].join("\n"));
+    errors.push(...checkText("headline", doc.headline, { text: [...used, ...loose].join("\n"), tags: usedTags }));
   }
 
   for (const [id, places] of citedBy) {
     if (places.length > 1) warnings.push({ where: id, message: `Cited by ${places.length} bullets: ${places.join("; ")}.` });
   }
-  if (!contactOf(profile).name) {
-    errors.push({ where: "contact", message: 'The profile has no "- Name: ..." line in its Contact section.' });
-  }
+  errors.push(...missingName(profile));
   if (errors.length === 0) {
     const { words, lines } = cvStats(doc, profile);
     if (words > MAX_WORDS || lines > MAX_LINES) {

@@ -191,6 +191,43 @@ describe("validateCv: errors", () => {
     assert.match(messages(headline), /Says "led"/);
   });
 
+  it("refuses a skill that the sources only tag", () => {
+    const check = (text: string, heading: string, source: string, headline?: string) => {
+      const p = parseProfile(`## Contact\n- Name: Sam\n## Education\n### ${heading}\n- ${source}`);
+      const doc = cv([{ heading: "Work", items: [{ ref: "education/degree", bullets: [{ text, sources: ["education/degree#1"] }] }] }], headline);
+      return validateCv(cvSchema.parse(doc), p).errors.map((e) => `${e.where}: ${e.message}`).join();
+    };
+    const plain = "Degree | Uni | 2026";
+    const tagged = "First years, including machine learning (Perceptron) #python";
+    const refused = /Mentions "Python", which the sources only tag; say it in the profile text first/;
+    assert.match(check("Machine learning in Python", plain, tagged), refused);
+    assert.equal(check("Machine learning in Python", plain, "Machine learning in Python (Perceptron) #python"), "");
+    assert.match(check("Machine learning", plain, tagged, "Student who uses Python"), /^headline: Mentions "Python"/);
+    assert.match(check("Reports in Power BI", `${plain} #power-bi`, "Wrote reports"), /Mentions "Power BI"/);
+    // The heading's own text states the skill; the CV prints it above the bullet.
+    assert.equal(check("Machine learning in Python", "Degree | Python, SQL | 2026", tagged), "");
+  });
+
+  it("allows a Never claim term that the text itself negates, but not \"not only\"", () => {
+    const p = parseProfile(PROFILE.replace("- No UK driving", "- Not a real-world predictor\n- No UK driving"));
+    const check = (text: string) => validateCv(cvSchema.parse(bullet(text)), p).errors.map((e) => e.message).join();
+    for (const text of ["Illustrative, not a real-world predictor", "Cleaned records with no Azure", "No driving licence", "Without CI/CD"]) {
+      assert.equal(check(text), "", text);
+    }
+    for (const text of [
+      "A real-world predictor",
+      "Used not only Azure but Python",
+      "Used not Git but Azure",
+      "Not without Azure",
+      "Could not wait. Azure certified",
+      "Without delay, Azure set up",
+      "Never late and always very keen on Azure",
+      "No Azure at first, then Azure daily",
+    ]) {
+      assert.match(check(text), /"Never claim" term/, text);
+    }
+  });
+
   it("checks section headings too", () => {
     assert.match(messages(cv([{ heading: "Azure Certified", lines: [{ text: "Git", sources: ["skills#2"] }] }])), /"Never claim" term/);
   });
