@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.1.** Eleven tools, 246 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.2.** Eleven tools, 246 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -274,12 +274,14 @@ posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you: 
            files  <- you: yes  <-  cv-reviewer  <-  letter-writer  (Indeed message or cover letter)
 ```
 
-| Who | Does | Tools |
-|---|---|---|
-| `cv-writer` | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv` |
-| `letter-writer` | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter` |
-| `cv-reviewer` | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
-| You | Read the final texts, the verdicts and the gaps, say whether it is an Indeed application, and whether to write the files and the tracker row | |
+| Who | Model | Does | Tools |
+|---|---|---|---|
+| `cv-writer` | Sonnet | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv` |
+| `letter-writer` | Sonnet | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter` |
+| `cv-reviewer` | Opus | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
+| You | | Read the final texts, the verdicts and the gaps, say whether it is an Indeed application, and whether to write the files and the tracker row | |
+
+The two writers run on Sonnet, because they use the most tokens and `build_cv` and `build_letter` refuse their factual mistakes; the reviewer always runs on Opus, because it is the only check of meaning.
 
 Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round; style points are shown to you as suggestions.
 
@@ -350,6 +352,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.6.4** (done): tag-only skills are refused, and a denied "Never claim" term is allowed.
 - **v0.6c** (done, released as 0.7.0): `build_letter`, and a cover letter or Indeed message in `/apply`, under the same rules as the CV.
 - **v0.7.1** (done): every skill named must be in the cited text, the PDF's real page count, and a third review round only for content.
+- **v0.7.2** (done): a model for each sub-agent, writers on Sonnet and the reviewer on Opus.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 
