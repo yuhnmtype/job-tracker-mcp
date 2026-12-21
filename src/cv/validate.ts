@@ -191,6 +191,8 @@ interface Evidence {
   tags?: Iterable<string>;
   /** Items the text belongs to. Their titles excuse a Never claim term, and their headings a tagged skill. */
   items?: Item[];
+  /** Backs numbers only, e.g. what the posting says about the employer. */
+  numbers?: string;
 }
 
 /** The rules every generated text follows, in a CV or a letter. */
@@ -219,10 +221,10 @@ export function createChecker(profile: Profile, jobKeywords: string[] = []) {
     return { cited, errors };
   };
 
-  const checkText = (where: string, raw: string, { text: evidence, tags = [], items = [] }: Evidence): Issue[] => {
+  const checkText = (where: string, raw: string, { text: evidence, tags = [], items = [], numbers = "" }: Evidence): Issue[] => {
     const messages: string[] = [];
     const text = cleanText(raw);
-    const known = numberTokens(evidence);
+    const known = numberTokens(`${evidence}\n${numbers}`);
     for (const [token, written] of numberTokens(text)) {
       if (!known.has(token)) messages.push(`"${written}" is not in the cited sources.`);
     }

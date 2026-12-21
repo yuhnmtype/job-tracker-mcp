@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.6.4.** Ten tools, 236 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.0.** Eleven tools, 245 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -66,8 +66,9 @@ Waiting for at least 7 days (3):
 | `list_followups` | Lists dates coming up or overdue, and `Waiting` applications with no news for N days. | no |
 | `list_applications` | Lists applications and the watching section with row numbers, status, date and notes; filters by tab, status or company. Also reports application rows stranded below the block, which the other tools cannot see. | no |
 | `build_cv` | Checks a tailored CV against your profile, then writes it as `.docx`, `.pdf` and `.txt`. Refuses any line without a source, any number the source does not state and anything on the "Never claim" list. See [CV builder](#cv-builder). | files only |
+| `build_letter` | Checks a cover letter or a short Indeed message by the same rules. Writes a cover letter as `.docx`, `.pdf` and `.txt`; returns an Indeed message as text. See [Letters](#letters). | files only |
 
-Every write tool accepts `dryRun: true` to preview the change without writing. For the sheet, the preview shows the exact cell text; for a CV, the plain text.
+Every write tool accepts `dryRun: true` to preview the change without writing. For the sheet, the preview shows the exact cell text; for a CV or letter, the plain text.
 
 ## How it works
 
@@ -79,7 +80,7 @@ job-tracker-mcp ── tools/          one file per tool, input validated with Z
    │               redflags/       pure rules engine: facts + rules → verdict
    │               profile/        markdown profile parser and keyword matcher
    │               rank/           pure ranking engine: verdict + fit → ordered list
-   │               cv/             CV validator and the .docx, .pdf and .txt renderers
+   │               cv/             CV and letter validator and the .docx, .pdf and .txt renderers
    │               tracker/        sheet layout parser, dates, Overview sync
    ▼
 SheetsPort (interface)
@@ -100,7 +101,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 236 unit tests, no Google account needed
+npm test            # 245 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -138,7 +139,7 @@ Check it with `claude mcp list` (it should say **Connected**), then ask Claude:
 
 > "Which applications need a follow-up this week?"
 
-Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME` if your tabs are named differently and `JOB_TRACKER_OUTPUT` for the CV folder (see `.env.example`).
+Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME` if your tabs are named differently and `JOB_TRACKER_OUTPUT` for the folder of CVs and letters (see `.env.example`).
 
 ## Expected sheet layout
 
@@ -243,25 +244,46 @@ Files go to `JOB_TRACKER_OUTPUT`, or a `cv` folder next to your profile file, as
 
 The validator checks sources, numbers, terms, tags and those verbs, **not meaning**: it cannot tell that "helped build" became "built". Read the CV before you send it.
 
+## Letters
+
+`build_letter` takes a letter as paragraphs, each citing the profile ids it is based on, and applies **the same rules as the CV**: numbers, "Never claim" terms, tag-only skills, leadership verbs and gap keywords. It knows two kinds:
+
+| | Cover letter | Indeed message |
+|---|---|---|
+| Body length (without greeting and sign-off) | 250 to 400 words, one A4 page | 60 to 120 words |
+| Output | `<Name>_Cover_Letter_<Company>` as `.docx`, `.pdf` and `.txt`, in the same folder as the CV | text only, ready to paste |
+| Sign-off | "Yours sincerely" to a named person, otherwise "Yours faithfully" | "Kind regards" |
+
+A letter outside its length is refused, not just warned about. What differs from a CV:
+
+- Facts about the employer go in `employerFacts`, quoted from the posting. A number about the employer must appear there. These facts never back a skill: "We use Azure" in the posting does not let the letter say "I use Azure".
+- The greeting is "Dear Hiring Manager" unless `employerFacts` contains the recipient's name exactly as written, so a title such as "Ms" is never guessed.
+- The company and role may be named even when they contain a gap keyword.
+- A paragraph may state the title, organisation and dates of the item it cites, because a letter does not print them separately.
+
+The validator cannot tell whether a sentence about the employer is in the posting, or whether an employer's number is used as yours. The reviewer agent checks that, and so should you.
+
 ## Sub-agents and `/apply`
 
-In Claude Code, opened in this repo, `/apply` followed by a posting (link, text or screenshot) turns it into a checked CV:
+In Claude Code, opened in this repo, `/apply` followed by a posting (link, text or screenshot) turns it into a checked CV and letter:
 
 ```
-posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you -> build_cv writes the files
-            (SKIP stops)                          ^  changes, once  |
-                                                  +-----------------+
+posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you: CV right? Indeed?
+            (SKIP stops)                          ^  changes, once  |              |
+                                                  +-----------------+              v
+           files  <- you: yes  <-  cv-reviewer  <-  letter-writer  (Indeed message or cover letter)
 ```
 
 | Who | Does | Tools |
 |---|---|---|
 | `cv-writer` | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv` |
-| `cv-reviewer` | Compares every line with its source for meaning, then checks relevance, gaps, order, spelling and length. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
-| You | Read the final text, the verdict and the gaps, and say whether to write the files and the tracker row | |
+| `letter-writer` | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter` |
+| `cv-reviewer` | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
+| You | Read the final texts, the verdicts and the gaps, say whether it is an Indeed application, and whether to write the files and the tracker row | |
 
-The reviewer is separate because a writer tends to agree with its own wording. It sees the posting and the CV, not the writer's reasons, and it cannot build or change anything.
+The reviewer is separate because a writer tends to agree with its own wording. It sees the posting and the document, not the writer's reasons, and it cannot build or change anything.
 
-`build_cv` stays the final gate: whatever the agents say, a CV with an unsourced line, an invented number or a forbidden term is never written. The agents' judgement is not covered by the tests, so read the CV before you send it.
+`build_cv` and `build_letter` stay the final gate: whatever the agents say, a CV or letter with an unsourced line, an invented number or a forbidden term is never written. The agents' judgement is not covered by the tests, so read both before you send them.
 
 The agents live in `.claude/agents/` and the command in `.claude/commands/`. They expect the server to be registered as `job-tracker`.
 
@@ -269,7 +291,7 @@ The agents live in `.claude/agents/` and the command in `.claude/commands/`. The
 
 - The service account has no project roles; its only access is the one sheet you share with it.
 - Keys, rules, profile and `.env` files are ignored by git, and the repo has GitHub push protection on.
-- CVs are written outside the repo by default, and git ignores `.docx`, `.pdf` and `*_CV_*` files.
+- CVs and letters are written outside the repo by default, and git ignores `.docx`, `.pdf`, `*_CV_*` and `*_Cover_Letter_*` files.
 - The server talks only to Google (to sign in with the key and to call the Sheets API). It logs to stderr and sends your data nowhere else.
 
 ## Development
@@ -296,7 +318,7 @@ src/
   redflags/             pure rules engine behind check_red_flags
   profile/              markdown profile parser, private-file loader, keyword matching
   rank/                 pure ranking engine behind rank_postings
-  cv/                   CV schema, provenance validator, renderers and file output behind build_cv
+  cv/                   CV schema, provenance validator, letters, renderers and file output behind build_cv and build_letter
   tools/                one file per tool + shared helpers
 test/                   one test file per module, synthetic fixtures only
 ```
@@ -324,8 +346,8 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.6.2** (done): stricter headline sources, and no leadership verbs the sources do not use.
 - **v0.6b** (done, released as 0.6.3): a writer sub-agent, an independent reviewer sub-agent and the `/apply` command.
 - **v0.6.4** (done): tag-only skills are refused, and a denied "Never claim" term is allowed.
-- **v0.6c** (next): a cover letter in `/apply`, under the same rules as the CV.
-- **v0.7**: a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
+- **v0.6c** (done, released as 0.7.0): `build_letter`, and a cover letter or Indeed message in `/apply`, under the same rules as the CV.
+- **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 
 ## Acknowledgements

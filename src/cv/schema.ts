@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 
-const sources = z
+export const sources = z
   .array(z.string())
   .describe('Profile ids this text is based on, as shown by get_profile, e.g. ["projects/job-tracker-mcp#1"]');
 
@@ -16,11 +16,13 @@ const item = z.strictObject({
   bullets: z.array(line).default([]).describe("Every source must be a bullet of this same item"),
 });
 
+export const target = z
+  .strictObject({ company: z.string().trim().min(1), role: z.string().trim().min(1) })
+  .describe("The posting's company and role, as written there. Used for the file names and the report");
+
 /** The one document every CV file is rendered from. Strict: a stray "dates" or "title" is reported, not ignored. */
 export const cvSchema = z.strictObject({
-  target: z
-    .strictObject({ company: z.string().trim().min(1), role: z.string().trim().min(1) })
-    .describe("Used for the file names and the report only"),
+  target,
   headline: z
     .string()
     .trim()

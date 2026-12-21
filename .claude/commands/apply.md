@@ -1,9 +1,9 @@
 ---
-description: Turn one job posting into a checked, tailored CV
+description: Turn one job posting into a checked, tailored CV and a cover letter or Indeed message
 argument-hint: [posting link, pasted text or screenshot]
 ---
 
-Prepare a CV for this job posting:
+Prepare an application for this job posting:
 
 $ARGUMENTS
 
@@ -13,24 +13,32 @@ $ARGUMENTS
    me why and stop, unless I have said to go ahead anyway. On `CAUTION`, tell me the warnings and carry on.
 3. **Match.** Call `match_profile` with the required and nice-to-have skills, tools and methods as the posting words them.
    Keep soft skills ("teamwork", "communication") out of the keywords and list them separately.
-4. **Write.** Call the `cv-writer` agent. Give it the full posting text, the required and nice-to-have keywords, the soft
-   skills and the full `match_profile` result. If it returns errors instead of a valid CV, show me them and stop.
-5. **Review.** Call the `cv-reviewer` agent. Give it only the posting text, the CV document and the dry-run text, word for
-   word. Add nothing about how or why the CV was written.
+4. **Write the CV.** Call the `cv-writer` agent. Give it the full posting text, the required and nice-to-have keywords, the
+   soft skills and the full `match_profile` result. If it returns errors instead of a valid CV, show me them and stop.
+5. **Review it.** Call the `cv-reviewer` agent. Give it only the posting text, the CV document and the dry-run text, word
+   for word. Add nothing about how or why the CV was written.
    On `VERDICT: CHANGES`, call `cv-writer` once more with everything from step 4 plus the CV document and the reviewer's
    list, then call a new `cv-reviewer` on the result. Stop after 2 reviews, whatever the verdict.
    Do not write, fix or review the CV yourself.
-6. **Show me the result.** Call `build_cv` yourself with the final CV document, the same `jobKeywords` and `dryRun: true`. If
+6. **Show me the CV.** Call `build_cv` yourself with the final CV document, the same `jobKeywords` and `dryRun: true`. If
    it is refused, show me the errors and stop. Otherwise show me:
    - the full plain-text CV it returns;
    - the reviewer's last verdict, with any point still open;
    - the gaps: required skills with no evidence in my profile;
    - any warnings from `build_cv` and `check_red_flags`.
 
-   Then ask whether to write the files, and wait.
-7. **Write the files** only after I say yes: call `build_cv` with exactly the CV I saw and without `dryRun`, then show me
-   the paths. If I ask for a change, send it to `cv-writer` and go back to step 5.
-8. **Offer the tracker.** Ask whether I have applied and which status to use, then show an `add_application` preview with
-   `dryRun: true`. Never write to the sheet until I say yes to that preview.
-
-Cover letters are not part of this command yet.
+   Then ask two things, and wait: whether the CV is right, and **whether this is an Indeed application**. Give your guess:
+   a posting pasted as plain text is usually Indeed; a link or an attachment is usually another site. Ask the second
+   question only once, and not at all if I have already said which it is.
+7. **Write the letter**, once I have answered. Indeed means an `indeed-message`, any other site a `cover-letter`. Call the
+   `letter-writer` agent with the kind, everything from step 4 and the final CV as plain text. Then review it as in step 5:
+   give a new `cv-reviewer` only the posting text, the letter, its `employerFacts`, the dry-run text and the plain-text CV;
+   on `CHANGES`, one more round, and at most 2 reviews. Do not write, fix or review the letter yourself.
+8. **Show me the letter.** Call `build_letter` yourself with the final letter, its `employerFacts`, the same `jobKeywords` and
+   `dryRun: true`, and show me its full text and the reviewer's last verdict. Put an Indeed message in a code block of its
+   own, ready to paste. Then ask whether to write the files (the CV, and the cover letter if there is one), and wait.
+9. **Write the files** only after I say yes to them: call `build_cv`, and `build_letter` for a cover letter, with exactly what I
+   saw and without `dryRun`, then show me the paths. An Indeed message has no file. If I ask for a change, send it to the
+   writer of that document and have the result reviewed again.
+10. **Offer the tracker.** Ask whether I have applied and which status to use, then show an `add_application` preview with
+    `dryRun: true`. Never write to the sheet until I say yes to that preview.

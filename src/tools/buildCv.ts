@@ -6,23 +6,23 @@ import { renderPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderTxt } from "../cv/render/txt.ts";
 import { cvStats, resolveCv, type ResolvedCv } from "../cv/resolve.ts";
 import { cvSchema } from "../cv/schema.ts";
-import { validateCv, type Issue } from "../cv/validate.ts";
-import { guard, type Deps, type Outcome } from "./shared.ts";
+import { validateCv } from "../cv/validate.ts";
+import { guard, listIssues, refusal, type Deps, type Outcome } from "./shared.ts";
+
+export const jobKeywordsInput = z
+  .array(z.string().min(1))
+  .max(60)
+  .optional()
+  .describe("The posting's keywords, as given to match_profile. A text using one with no evidence in the profile is refused");
 
 export const buildCvInput = z.object({
   cv: cvSchema,
   formats: z.array(z.enum(CV_FORMATS)).min(1).default([...CV_FORMATS]).describe("Which files to write"),
-  jobKeywords: z
-    .array(z.string().min(1))
-    .max(60)
-    .optional()
-    .describe("The posting's keywords, as given to match_profile. A CV text using one with no evidence in the profile is refused"),
+  jobKeywords: jobKeywordsInput,
   dryRun: z.boolean().default(false).describe("Validate and return the plain-text CV without writing any file"),
 });
 
 const RENDER: Record<CvFormat, (cv: ResolvedCv) => string | Promise<Buffer>> = { docx: renderDocx, pdf: renderPdf, txt: renderTxt };
-
-const list = (issues: Issue[]) => issues.map((i) => `  - [${i.where}] ${i.message}`);
 
 export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>): Promise<Outcome> {
   const input = buildCvInput.parse(raw);
@@ -30,12 +30,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
   const { company, role } = input.cv.target;
 
   const { errors, warnings } = validateCv(input.cv, profile, input.jobKeywords);
-  if (errors.length > 0) {
-    const lines = [`CV refused: ${errors.length} error(s). No files were written.`, ...list(errors)];
-    if (warnings.length > 0) lines.push("", `Warnings (${warnings.length}):`, ...list(warnings));
-    lines.push("", `Fix the text or cite the right source; do not add facts to make it pass. Profile: ${source}.`);
-    return { ok: false, text: lines.join("\n") };
-  }
+  if (errors.length > 0) return refusal("CV", errors, warnings, source);
 
   const cv = resolveCv(input.cv, profile);
   const text = renderTxt(cv);
@@ -45,7 +40,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
 
   const report = [
     `Words: ${cvStats(input.cv, profile).words}.`,
-    ...(warnings.length > 0 ? [`Warnings (${warnings.length}):`, ...list(warnings)] : ["No warnings."]),
+    ...(warnings.length > 0 ? [`Warnings (${warnings.length}):`, ...listIssues(warnings)] : ["No warnings."]),
     "The check covers sources, numbers, forbidden terms, tag-only skills and leadership verbs, not meaning: read the CV before sending it.",
   ];
   if (input.dryRun) {
@@ -54,7 +49,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
 
   // Render everything before writing, so a failed renderer leaves no half set behind.
   const files = await Promise.all(formats.map(async (format) => ({ format, data: await RENDER[format](cv) })));
-  const paths = await writeCvFiles(deps.cvDir(), { name: cv.name, company, date: deps.today() }, files);
+  const paths = await writeCvFiles(deps.cvDir(), { name: cv.name, kind: "CV", company, date: deps.today() }, files);
   return { ok: true, text: [`CV for ${company} / ${role} written:`, ...paths.map((p) => `  ${p}`), "", ...report].join("\n") };
 }
 

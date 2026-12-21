@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { Config } from "../config.ts";
+import type { Issue } from "../cv/validate.ts";
 import type { LoadedProfile } from "../profile/load.ts";
 import type { LoadedRules } from "../rules/load.ts";
 import type { SheetsPort } from "../sheets/port.ts";
@@ -12,7 +13,7 @@ export interface Deps {
   loadRules: () => Promise<LoadedRules>;
   /** Loads the user's private master profile each time it is called. Throws if the file is missing. */
   loadProfile: () => Promise<LoadedProfile>;
-  /** Folder that build_cv writes into. */
+  /** Folder that build_cv and build_letter write into. */
   cvDir: () => string;
   /** Injectable clock so tests are deterministic. Returns YYYY-MM-DD (Europe/London). */
   today: () => string;
@@ -31,6 +32,16 @@ export function toResult(outcome: Outcome): CallToolResult {
     content: [{ type: "text", text: outcome.text }],
     ...(outcome.ok ? {} : { isError: true }),
   };
+}
+
+export const listIssues = (issues: Issue[]): string[] => issues.map((i) => `  - [${i.where}] ${i.message}`);
+
+/** The answer when a generated document breaks a rule. */
+export function refusal(what: "CV" | "Letter", errors: Issue[], warnings: Issue[], source: string): Outcome {
+  const lines = [`${what} refused: ${errors.length} error(s). No files were written.`, ...listIssues(errors)];
+  if (warnings.length > 0) lines.push("", `Warnings (${warnings.length}):`, ...listIssues(warnings));
+  lines.push("", `Fix the text or cite the right source; do not add facts to make it pass. Profile: ${source}.`);
+  return { ok: false, text: lines.join("\n") };
 }
 
 /** Run a tool body and turn any thrown error into a readable isError result. */

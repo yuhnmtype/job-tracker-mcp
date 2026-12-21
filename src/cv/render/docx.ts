@@ -1,4 +1,5 @@
 import { AlignmentType, Document, HeadingLevel, LevelFormat, Packer, Paragraph, TextRun } from "docx";
+import type { ResolvedLetter } from "../letter.ts";
 import type { ResolvedCv } from "../resolve.ts";
 
 const MARGIN = 1000; // twentieths of a point: 50pt, as in the PDF
@@ -24,10 +25,23 @@ export async function renderDocx(cv: ResolvedCv): Promise<Buffer> {
     children.push(...s.lines.map(bullet));
   }
 
+  return pack(`${cv.name} CV`, cv.name, children);
+}
+
+/** The same page and fonts as the CV. */
+export async function renderLetterDocx(l: ResolvedLetter): Promise<Buffer> {
+  const para = (text: string) => new Paragraph({ text, spacing: { after: 200 } });
+  const children = [new Paragraph({ text: l.name, heading: HeadingLevel.TITLE })];
+  if (l.contact) children.push(new Paragraph({ text: l.contact, spacing: { after: 400 } }));
+  children.push(...[l.greeting, ...l.paragraphs, l.signOff].map(para), new Paragraph({ text: l.name }));
+  return pack(`${l.name} cover letter`, l.name, children);
+}
+
+function pack(title: string, creator: string, children: Paragraph[]): Promise<Buffer> {
   return Packer.toBuffer(
     new Document({
-      title: `${cv.name} CV`,
-      creator: cv.name,
+      title,
+      creator,
       styles: {
         default: {
           document: { run: { font: "Arial", size: 21 } },

@@ -58,11 +58,13 @@ export function resolveCv(doc: CvDocument, profile: Profile): ResolvedCv {
   };
 }
 
+export const countWords = (text: string): number => text.match(/[\p{L}\p{N}]\S*/gu)?.length ?? 0;
+
 /** Word count and estimated printed lines (wrapped at about 95 characters). */
 export function cvStats(doc: CvDocument, profile: Profile): { words: number; lines: number } {
   const text = renderTxt(resolveCv(doc, profile));
   return {
-    words: text.match(/[\p{L}\p{N}]\S*/gu)?.length ?? 0,
+    words: countWords(text),
     lines: text.trim().split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 95)), 0),
   };
 }

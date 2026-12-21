@@ -1,0 +1,65 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod/v4";
+import { letterSchema, letterWords, resolveLetter, validateLetter } from "../cv/letter.ts";
+import { writeCvFiles } from "../cv/output.ts";
+import { renderLetterDocx } from "../cv/render/docx.ts";
+import { renderLetterPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
+import { renderLetterBody, renderLetterTxt } from "../cv/render/txt.ts";
+import { jobKeywordsInput } from "./buildCv.ts";
+import { guard, refusal, type Deps, type Outcome } from "./shared.ts";
+
+export const buildLetterInput = z.object({
+  letter: letterSchema,
+  employerFacts: z
+    .array(z.string().trim().min(1))
+    .max(30)
+    .default([])
+    .describe("Everything the letter says about the employer, quoted from the posting text. Never from memory or a guess. A number or a recipient's name must be in here"),
+  jobKeywords: jobKeywordsInput,
+  dryRun: z.boolean().default(false).describe("Validate and return the text without writing any file"),
+});
+
+export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetterInput>): Promise<Outcome> {
+  const { letter: doc, employerFacts, jobKeywords, dryRun } = buildLetterInput.parse(raw);
+  const { profile, source } = await deps.loadProfile();
+  const { company, role } = doc.target;
+
+  const errors = validateLetter(doc, profile, employerFacts, jobKeywords);
+  if (errors.length > 0) return refusal("Letter", errors, [], source);
+
+  const letter = resolveLetter(doc, profile);
+  const report = [
+    `Words: ${letterWords(doc)}.`,
+    "The check covers sources, numbers, forbidden terms, tag-only skills and leadership verbs, not meaning: read it before sending it.",
+  ];
+  if (doc.kind === "indeed-message") {
+    return { ok: true, text: [`Indeed message for ${company} / ${role} is valid. No file is written for a message.`, "", renderLetterBody(letter), ...report].join("\n") };
+  }
+
+  const txt = renderLetterTxt(letter);
+  const odd = unsupportedInPdf(txt);
+  if (odd.length > 0) report.unshift(`Warning: the PDF font cannot show ${odd.join(" ")}; they are simplified there.`);
+  // Rendered on a dry run too: it fails when the letter is longer than one page.
+  const pdf = await renderLetterPdf(letter);
+  if (dryRun) {
+    return { ok: true, text: [`DRY RUN: cover letter for ${company} / ${role} is valid. Nothing was written.`, "", txt, ...report].join("\n") };
+  }
+  const paths = await writeCvFiles(deps.cvDir(), { name: letter.name, kind: "Cover_Letter", company, date: deps.today() }, [
+    { format: "docx", data: await renderLetterDocx(letter) },
+    { format: "pdf", data: pdf },
+    { format: "txt", data: txt },
+  ]);
+  return { ok: true, text: [`Cover letter for ${company} / ${role} written:`, ...paths.map((p) => `  ${p}`), "", ...report].join("\n") };
+}
+
+export function registerBuildLetter(server: McpServer, deps: Deps): void {
+  server.registerTool(
+    "build_letter",
+    {
+      description:
+        "Validate a cover letter or a short Indeed message against the user's master profile, by the same rules as build_cv: every paragraph cites profile ids, and no fact, number, skill, leadership verb or \"Never claim\" term may go beyond them. Say something about the employer only when it is quoted in employerFacts, taken from the posting. A cover letter (250-400 words, one A4 page) is written as .docx, .pdf and .txt next to the CV; an Indeed message (60-120 words) is returned as text only. Any error means no file is written; fix the text, never the facts. Use dryRun: true to preview. Never overwrites an existing letter.",
+      inputSchema: buildLetterInput,
+    },
+    (input) => guard(() => runBuildLetter(deps, input))
+  );
+}

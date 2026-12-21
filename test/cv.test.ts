@@ -3,7 +3,6 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { inflateRawSync } from "node:zlib";
 import type * as z from "zod/v4";
 import { defaultCvDir } from "../src/cv/output.ts";
 import { contactOf, resolveCv } from "../src/cv/resolve.ts";
@@ -14,6 +13,7 @@ import { parseProfile } from "../src/profile/parse.ts";
 import { buildCvInput, runBuildCv } from "../src/tools/buildCv.ts";
 import { runGetProfile } from "../src/tools/getProfile.ts";
 import { makeDeps, TODAY } from "./fixtures/sampleTracker.ts";
+import { unzip } from "./fixtures/unzip.ts";
 
 const PROFILE = `# Synthetic profile
 ## Contact
@@ -287,22 +287,6 @@ describe("schema, contact and text", () => {
     assert.ok(!txt.includes("1990"));
   });
 });
-
-/** Read one file out of a zip through its central directory. */
-function unzip(zip: Buffer, name: string): string {
-  const end = zip.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
-  let at = zip.readUInt32LE(end + 16);
-  while (zip.readUInt32LE(at) === 0x02014b50) {
-    const [size, nameLen, extra, comment, local] = [zip.readUInt32LE(at + 20), zip.readUInt16LE(at + 28), zip.readUInt16LE(at + 30), zip.readUInt16LE(at + 32), zip.readUInt32LE(at + 42)];
-    if (zip.toString("utf8", at + 46, at + 46 + nameLen) === name) {
-      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-      const data = zip.subarray(start, start + size);
-      return (zip.readUInt16LE(at + 10) === 0 ? data : inflateRawSync(data)).toString("utf8");
-    }
-    at += 46 + nameLen + extra + comment;
-  }
-  throw new Error(`${name} is not in the zip`);
-}
 
 describe("build_cv", () => {
   let dir: string;

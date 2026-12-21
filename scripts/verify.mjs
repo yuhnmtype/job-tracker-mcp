@@ -12,6 +12,7 @@ import { register } from "tsx/esm/api";
 const EXPECTED_TOOLS = [
   "add_application",
   "build_cv",
+  "build_letter",
   "check_red_flags",
   "get_profile",
   "list_applications",
@@ -111,6 +112,7 @@ async function liveChecks(configFile) {
   const { runListFollowups } = await load("tools/listFollowups.ts");
   const { runUpdateStatus } = await load("tools/updateStatus.ts");
   const { runBuildCv } = await load("tools/buildCv.ts");
+  const { runBuildLetter } = await load("tools/buildLetter.ts");
   const { rankPostingsInput } = await load("tools/rankPostings.ts");
   const { rankPostings } = await load("rank/engine.ts");
 
@@ -281,6 +283,39 @@ async function liveChecks(configFile) {
     const { ok, text } = await tryCv({ experience: (t) => ((source = t), t.replace(/^\S+/, "Led")) });
     if (/\b(?:lead|leads|led|leading|leader)\b/i.test(source)) assert.ok(ok, text);
     else assert.ok(!ok && text.includes('Says "led" but the sources do not'), text);
+    return text;
+  });
+
+  /** Dry-run a letter made of real profile lines, cut or filled up to `words`; `opening` is its first sentence. */
+  const tryLetter = async (kind, words, opening = "") => {
+    const { profile } = await deps.loadProfile();
+    const bullets = profile.sections.filter((s) => s.key.includes("experience")).flatMap((s) => s.items).flatMap((it) => it.bullets);
+    assert.ok(bullets.length > 0, "The profile has no Experience bullet");
+    const used = [];
+    let left = words - opening.split(/\s+/).filter(Boolean).length;
+    for (let i = 0; left > 0; i++) {
+      const b = bullets[i % bullets.length];
+      const part = b.text.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, left);
+      left -= part.length;
+      used.push({ text: part.join(" "), sources: [b.id] });
+    }
+    used[0].text = `${opening} ${used[0].text}`;
+    return runBuildLetter(deps, { letter: { target: { company: "Verify", role: "Verify" }, kind, paragraphs: used }, dryRun: true });
+  };
+
+  check("build_letter accepts a valid cover letter", async () => {
+    const { ok, text } = await tryLetter("cover-letter", 300);
+    assert.ok(ok, text);
+    return text;
+  });
+  check("build_letter refuses an employer number that is not in employerFacts", async () => {
+    const { ok, text } = await tryLetter("cover-letter", 300, "Your 987654 customers matter.");
+    assert.ok(!ok && text.includes('"987654" is not in the cited sources'), text);
+    return text;
+  });
+  check("build_letter refuses an Indeed message over 120 words", async () => {
+    const { ok, text } = await tryLetter("indeed-message", 121);
+    assert.ok(!ok && text.includes("have 121 words"), text);
     return text;
   });
 }
