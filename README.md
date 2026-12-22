@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.3.** Eleven tools, 247 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.4.** Eleven tools, 247 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -354,6 +354,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.1** (done): every skill named must be in the cited text, the PDF's real page count, and a third review round only for content.
 - **v0.7.2** (done): a model for each sub-agent, writers on Sonnet and the reviewer on Opus.
 - **v0.7.3** (done): text passed to agents verbatim, a warning for a nearly empty last CV page, and AI-assisted work never written as a bare "Built".
+- **v0.7.4** (done): "directed" only where the source says it, and every build call counts toward the writers' limit.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

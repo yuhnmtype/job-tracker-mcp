@@ -13,7 +13,7 @@ import { registerUpdateStatus } from "./tools/updateStatus.ts";
 import type { Deps } from "./tools/shared.ts";
 
 export function createServer(deps: Deps): McpServer {
-  const server = new McpServer({ name: "job-tracker", version: "0.7.3" });
+  const server = new McpServer({ name: "job-tracker", version: "0.7.4" });
   registerGetProfile(server, deps);
   registerMatchProfile(server, deps);
   registerBuildCv(server, deps);
