@@ -322,7 +322,7 @@ describe("build_cv", () => {
   it("writes the three files with the same content and a safe name", async () => {
     const out = await run("all", { cv: GOOD });
     assert.equal(out.ok, true, out.text);
-    assert.match(out.text, /Words: \d+\. PDF pages: 1\.\nNo warnings\./);
+    assert.match(out.text, /Words: \d+\. PDF pages: 1\. Last page: about \d+ lines\.\nNo warnings\./);
     const folder = join(dir, "all", `${TODAY}-acme-co`);
     const stem = join(folder, "Sam_Example_CV_Acme_Co");
     assert.deepEqual((await readdir(folder)).sort(), ["docx", "pdf", "txt"].map((f) => `${basename(stem)}.${f}`));
@@ -365,17 +365,25 @@ describe("build_cv", () => {
   it("counts the PDF's real pages, warns over 2 and refuses over maxPages", async () => {
     const long = (times: number) => bullet("Cleaned client records with Python ".repeat(times));
     const short = await run("pages", { cv: GOOD, dryRun: true, maxPages: 1 });
-    assert.match(short.text, /PDF pages: 1\.\nNo warnings/);
+    assert.match(short.text, /PDF pages: 1\. Last page: about \d+ lines\.\nNo warnings/);
     const two = { cv: long(200), dryRun: true };
-    assert.match((await run("pages", two)).text, /PDF pages: 2\.\nNo warnings/);
+    assert.match((await run("pages", two)).text, /PDF pages: 2\. Last page: about 19 lines\.\nNo warnings/);
     assert.equal((await run("pages", { ...two, maxPages: 2 })).ok, true);
     const refused = await run("pages", { cv: long(200), maxPages: 1 });
     assert.equal(refused.ok, false);
     assert.match(refused.text, /CV refused[\s\S]*The PDF has 2 A4 pages; the limit is 1/);
     const three = await run("pages", { cv: long(400), dryRun: true });
     assert.equal(three.ok, true);
-    assert.match(three.text, /Warnings \(1\):\n  - \[length\] The PDF has 3 A4 pages; the limit is 2/);
+    assert.match(three.text, /Warnings \(\d\):\n  - \[length\] The PDF has 3 A4 pages; the limit is 2/);
     assert.equal(await exists("pages"), false);
+  });
+
+  it("warns when the last page holds only a few lines, and refuses it only over maxPages", async () => {
+    const spill = bullet("Cleaned client records with Python ".repeat(165));
+    const out = await run("sparse", { cv: spill, dryRun: true, maxPages: 2 });
+    assert.equal(out.ok, true);
+    assert.match(out.text, /PDF pages: 2\. Last page: about [1-9] lines\.\nWarnings \(1\):\n  - \[length\] Page 2 holds only about [1-9] lines; cut to 1 page \(drop the least relevant lines\) or fill it\./);
+    assert.equal((await run("sparse", { cv: spill, dryRun: true, maxPages: 1 })).ok, false);
   });
 
   it("keeps a hostile company name inside the output folder", async () => {

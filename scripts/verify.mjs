@@ -296,6 +296,24 @@ async function liveChecks(configFile) {
     assert.match(text, /PDF pages: 1\./);
     return text;
   });
+  check("build_cv warns about a nearly empty last page", async () => {
+    // Repeat real Experience bullets until the CV first reaches page 2: that page then holds only a line or two.
+    const { profile } = await deps.loadProfile();
+    const item = profile.sections.find((s) => s.key.includes("experience") && s.items.length > 0).items[0];
+    const bullets = [];
+    for (let i = 0; i < 400; i++) {
+      const b = item.bullets[i % item.bullets.length];
+      bullets.push({ text: b.text, sources: [b.id] });
+      const cv = { target: { company: "Verify", role: "Verify" }, sections: [{ heading: "Experience", items: [{ ref: item.id, bullets }] }] };
+      const { ok, text } = await runBuildCv(deps, { cv, dryRun: true });
+      assert.ok(ok, text);
+      if (/PDF pages: 2\./.test(text)) {
+        assert.match(text, /\[length\] Page 2 holds only about \d+ lines; cut to 1 page/);
+        return text;
+      }
+    }
+    assert.fail("400 bullets never reached page 2");
+  });
   check("build_cv refuses an unproven \"Led\"", async () => {
     let source = "";
     const { ok, text } = await tryCv({ experience: (t) => ((source = t), t.replace(/^\S+/, "Led")) });

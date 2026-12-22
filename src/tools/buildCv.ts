@@ -9,6 +9,9 @@ import { cvSchema } from "../cv/schema.ts";
 import { validateCv } from "../cv/validate.ts";
 import { guard, listIssues, refusal, type Deps, type Outcome } from "./shared.ts";
 
+/** A page holds about 60 body lines; under 10 (a sixth) reads as a spill, not a page: one short section or its tail. */
+const SPARSE_LINES = 10;
+
 export const jobKeywordsInput = z
   .array(z.string().min(1))
   .max(60)
@@ -49,9 +52,13 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
     if (input.maxPages !== undefined) return refusal("CV", [issue], warnings, source);
     warnings.push(issue);
   }
+  if (pdf.pages > 1 && pdf.lastPageLines < SPARSE_LINES) {
+    const n = pdf.pages;
+    warnings.push({ where: "length", message: `Page ${n} holds only about ${pdf.lastPageLines} lines; cut to ${n - 1} page${n - 1 > 1 ? "s" : ""} (drop the least relevant lines) or fill it.` });
+  }
 
   const report = [
-    `Words: ${countWords(text)}. PDF pages: ${pdf.pages}.`,
+    `Words: ${countWords(text)}. PDF pages: ${pdf.pages}. Last page: about ${pdf.lastPageLines} lines.`,
     ...(warnings.length > 0 ? [`Warnings (${warnings.length}):`, ...listIssues(warnings)] : ["No warnings."]),
     "The check covers sources, numbers, forbidden terms, unsourced skills and leadership verbs, not meaning: read the CV before sending it.",
   ];
