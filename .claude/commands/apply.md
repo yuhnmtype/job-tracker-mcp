@@ -37,9 +37,10 @@ character for character: no HTML entities, no Markdown escaping, no reformatting
    - any warnings from `build_cv` and `check_red_flags`;
    - any `TRANSPORT:` line from a reviewer, word for word: it means text was changed on its way to the reviewer.
 
-   Then ask two things, and wait: whether the CV is right, and **whether this is an Indeed application**. Give your guess:
-   a posting pasted as plain text is usually Indeed; a link or an attachment is usually another site. Ask the second
-   question only once, and not at all if I have already said which it is.
+   Then ask whether the CV is right, and wait. **Indeed or not:** a link to indeed.com, or me saying Indeed, means Indeed;
+   a link to any other site, or me naming the site, means not Indeed. Then do not ask: state it in one line ("Not Indeed:
+   the link is to ricoh.co.uk, so a cover letter."). Ask, once, only when the source is unknown (pasted text with no
+   link and no site named), and give your guess: pasted plain text is usually Indeed.
 7. **Write the letter**, once I have answered. Indeed means an `indeed-message`, any other site a `cover-letter`. Call the
    `letter-writer` agent with the kind, everything from step 4 and the final CV as plain text. Then review it as in step 5:
    give a new `cv-reviewer` only the posting text, the letter, its `employerFacts`, the dry-run text and the plain-text CV,

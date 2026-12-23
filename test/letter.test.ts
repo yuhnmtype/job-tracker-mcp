@@ -79,6 +79,22 @@ describe("validateLetter", () => {
     }
   });
 
+  it("lets a letter name a whole part of the job title, and nothing else around it", () => {
+    const target = { company: "Ricoh", role: "2027/28 Placement - Data Analysis & Automation Intern - London" };
+    const kw = ["Automation", "Data Analysis"];
+    const ok = (text: string) => assert.equal(messages(letter(text, { target }), [], kw), "", text);
+    ok("I am applying for the Data Analysis & Automation Internship at Ricoh.");
+    ok("I would like to join as a Data Analysis & Automation Intern, through the 2027/28 Placement.");
+    ok("I am applying to Ricoh's Data Analysis & Automation Interns programme.");
+    // Outside the title, the same word is still a claim the sources must back.
+    assert.match(messages(letter("I am applying for the Data Analysis & Automation Internship. I enjoy Automation.", { target }), [], kw), /Automation/);
+    // Part of a segment is not the segment.
+    assert.match(messages(letter("I enjoy Automation Intern work.", { target }), [], kw), /Automation/);
+    // A one-word segment is not exempt.
+    const short = { company: "Ricoh", role: "Placement - Automation - London" };
+    assert.match(messages(letter("I enjoy Automation.", { target: short }), [], kw), /Automation/);
+  });
+
   it("greets by UK convention", () => {
     const resolved = (over: Partial<Letter>) => resolveLetter(letterSchema.parse(letter("I clean records.", over)), profile);
     const plain = resolved({});

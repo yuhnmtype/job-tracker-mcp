@@ -40,6 +40,18 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
   const { errors, warnings } = validateCv(input.cv, profile, input.jobKeywords);
   if (errors.length > 0) return refusal("CV", errors, warnings, source);
 
+  // Paid work is the evidence a first CV most lacks: every Experience item stays, if only as one line.
+  const cites = new Set(
+    input.cv.sections
+      .flatMap((s) => [...s.items.flatMap((it) => [it.ref, ...it.bullets.flatMap((b) => b.sources)]), ...s.lines.flatMap((l) => l.sources)])
+      .map((id) => id.split("#")[0]!)
+  );
+  for (const it of profile.sections.filter((s) => s.key.includes("experience")).flatMap((s) => s.items)) {
+    if (!cites.has(it.id)) {
+      warnings.push({ where: "experience", message: `Experience item ${[it.title, it.org].filter(Boolean).join(" | ")} is not in the CV; add it, with one line if space is short.` });
+    }
+  }
+
   const cv = resolveCv(input.cv, profile);
   const text = renderTxt(cv);
   const formats = [...new Set(input.formats)];

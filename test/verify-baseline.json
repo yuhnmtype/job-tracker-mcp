@@ -1,5 +1,5 @@
 {
-  "tests": 252,
+  "tests": 254,
   "static": [
     "typecheck",
     "unit tests",
@@ -33,6 +33,7 @@
     "build_cv refuses a Skills entry the cited bullet does not state",
     "build_cv reports the PDF page count",
     "build_cv warns about a nearly empty last page",
+    "build_cv warns about an Experience item the CV leaves out",
     "build_cv refuses an unproven \"Led\"",
     "build_letter accepts a valid cover letter",
     "build_letter refuses an employer number that is not in employerFacts",

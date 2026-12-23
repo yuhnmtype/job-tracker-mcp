@@ -47,6 +47,27 @@ function salutation(doc: LetterDocument): { recipient?: string; greeting: string
 const wholeName = (name: string): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(cleanText(name))}(?![\\p{L}\\p{N}])`, "gu");
 
+/** A segment's last word "Intern", "Interns" or "Internship" may be written as any of the three. */
+const INTERN = /^intern(?:s|ship)?$/i;
+
+/**
+ * The role's own parts, each as a whole phrase: "2027/28 Placement - Data Analysis & Automation Intern - London" gives
+ * "2027/28 Placement" and "Data Analysis & Automation Intern(s|ship)". A one-word part ("London") or one of numbers only is no
+ * name of the job, so it is not exempt. "/" splits only when no digit follows it, so "2027/28" stays one year.
+ */
+export function roleSegments(role: string): RegExp[] {
+  return cleanText(role)
+    .split(/\s+-\s+|\||\/(?!\d)|,|\(|\)/)
+    .map((seg) => seg.trim().split(/\s+/).filter(Boolean))
+    .filter((words) => words.length >= 2 && words.some((w) => /\p{L}/u.test(w)))
+    .map((words) => {
+      const last = words.at(-1)!;
+      const tail = INTERN.test(last) ? "[Ii]ntern(?:s|ship)?" : escapeRegExp(last);
+      const body = [...words.slice(0, -1).map(escapeRegExp), tail].join("\\s+");
+      return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, "gu");
+    });
+}
+
 const signOffOf = (doc: LetterDocument): string => cleanText(doc.signOff ?? salutation(doc).signOffs[0]!).replace(/,$/, "");
 
 export const letterWords = (doc: LetterDocument): number => countWords(doc.paragraphs.map((p) => p.text).join("\n"));
@@ -68,7 +89,9 @@ export function validateLetter(doc: LetterDocument, profile: Profile, employerFa
     if (problems.length > 0) return;
     const facts = [...cited.values()];
     // The name of the job is not a claim: "the Embedded Software placement" must be sayable by someone new to it.
-    const text = [role, company].reduce((t, name) => t.replace(wholeName(name), " "), cleanText(p.text));
+    // So is a whole part of its name, as letters write it: "the Data Analysis & Automation Internship".
+    const named = [role, company].reduce((t, name) => t.replace(wholeName(name), " "), cleanText(p.text));
+    const text = roleSegments(role).reduce((t, seg) => t.replace(seg, " "), named);
     errors.push(
       ...checkText(where, text, {
         // Unlike the CV, a letter does not print the item's heading, so its title and dates may be told here.

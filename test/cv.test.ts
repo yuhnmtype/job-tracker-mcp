@@ -386,6 +386,17 @@ describe("build_cv", () => {
     assert.equal((await run("sparse", { cv: spill, dryRun: true, maxPages: 1 })).ok, false);
   });
 
+  it("warns about every Experience item the CV leaves out, and still builds", async () => {
+    const two = PROFILE.replace("## Projects", "### Data Entry Assistant | Example Hotel | 2024\n- Typed 300 bookings\n\n## Projects");
+    const out = await run("exp", { cv: GOOD, dryRun: true }, two);
+    assert.equal(out.ok, true, out.text);
+    assert.match(out.text, /Warnings \(1\):\n  - \[experience\] Experience item Data Entry Assistant \| Example Hotel is not in the CV/);
+    // Cited only through a line's source, the item counts as in the CV.
+    const lined = { ...GOOD, sections: [...GOOD.sections, { heading: "Other", lines: [{ text: "Typed 300 bookings", sources: ["experience/data-entry-assistant#1"] }] }] };
+    const cited = await run("exp", { cv: lined, dryRun: true }, two);
+    assert.match(cited.text, /No warnings/, cited.text);
+  });
+
   it("keeps a hostile company name inside the output folder", async () => {
     const out = await run("safe", { cv: { ...GOOD, target: { company: "..\\../C:/évil", role: "x" } }, formats: ["txt"] });
     assert.match(out.text, /Sam_Example_CV_C_evil\.txt/);

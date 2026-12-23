@@ -326,6 +326,21 @@ async function liveChecks(configFile) {
     }
     assert.fail("400 bullets never reached page 2");
   });
+  check("build_cv warns about an Experience item the CV leaves out", async () => {
+    // A CV of one non-Experience bullet, copied word for word: every Experience item must be named as left out.
+    const { profile } = await deps.loadProfile();
+    const isExp = (s) => s.key.includes("experience");
+    const jobs = profile.sections.filter(isExp).flatMap((s) => s.items);
+    assert.ok(jobs.length > 0, "The profile has no Experience item");
+    const other = profile.sections.filter((s) => !isExp(s)).flatMap((s) => s.items).find((it) => it.bullets.length > 0);
+    assert.ok(other, "The profile has no other item with a bullet");
+    const b = other.bullets[0];
+    const cv = { target: { company: "Verify", role: "Verify" }, sections: [{ heading: "Other", items: [{ ref: other.id, bullets: [{ text: b.text, sources: [b.id] }] }] }] };
+    const { ok, text } = await runBuildCv(deps, { cv, dryRun: true });
+    assert.ok(ok, text);
+    for (const it of jobs) assert.ok(text.includes(`[experience] Experience item ${it.title}`), `${it.title} is not named:\n${text}`);
+    return text;
+  });
   check("build_cv refuses an unproven \"Led\"", async () => {
     let source = "";
     const { ok, text } = await tryCv({ experience: (t) => ((source = t), t.replace(/^\S+/, "Led")) });
