@@ -1,0 +1,41 @@
+{
+  "tests": 252,
+  "static": [
+    "typecheck",
+    "unit tests",
+    "no skipped, focused or to-do tests",
+    "stdio smoke test",
+    "baseline: no fewer unit tests, no missing check"
+  ],
+  "live": [
+    "rules load",
+    "profile loads with 0 warnings",
+    "list_applications: full-time has applications",
+    "list_applications: part-time has applications",
+    "list_applications: every part-time watching row is [SKIP]",
+    "list_applications: full-time watching has only companies",
+    "list_followups runs",
+    "update_status dry run changes nothing",
+    "rank: FSP - Cyber",
+    "rank: Bosch - Marketing",
+    "rank: Honda - Digital & Data",
+    "rank: Bank of England - Data",
+    "rank: Cambridge Consultants - Embedded",
+    "rank: Mountain Warehouse - Developer",
+    "rank: Deal Analytics - Summer",
+    "rank order: Honda - Digital & Data above Mountain Warehouse - Developer",
+    "rank order: Bank of England - Data above Cambridge Consultants - Embedded",
+    "rank order: Honda - Digital & Data above Cambridge Consultants - Embedded",
+    "build_cv accepts a valid CV",
+    "build_cv refuses a changed number",
+    "build_cv refuses an added Azure claim",
+    "build_cv refuses a Power BI headline without its Skills line",
+    "build_cv refuses a Skills entry the cited bullet does not state",
+    "build_cv reports the PDF page count",
+    "build_cv warns about a nearly empty last page",
+    "build_cv refuses an unproven \"Led\"",
+    "build_letter accepts a valid cover letter",
+    "build_letter refuses an employer number that is not in employerFacts",
+    "build_letter refuses an Indeed message over 120 words"
+  ]
+}

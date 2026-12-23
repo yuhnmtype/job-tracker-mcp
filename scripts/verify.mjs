@@ -25,7 +25,13 @@ const EXPECTED_TOOLS = [
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const logFile = join(root, ".claude", "handoff", "verify-last.log");
+const baselineFile = join(root, "test", "verify-baseline.json");
+const writeBaseline = process.argv.includes("--write-baseline");
 const checks = [];
+let stage = "static";
+
+register();
+const guard = await import(new URL("./guard.ts", import.meta.url).href);
 
 /** Start a check now; results are printed later, in this order. `run` returns text for the log, or throws to fail. */
 function check(name, run) {
@@ -35,7 +41,7 @@ function check(name, run) {
       (detail) => ({ ok: true, detail }),
       (err) => ({ ok: false, detail: err?.stack ?? String(err) })
     );
-  checks.push({ name, result });
+  checks.push({ name, result, stage });
 }
 
 // ---------- Stage 1: static ----------
@@ -86,7 +92,13 @@ async function smokeTest() {
 }
 
 check("typecheck", () => nodeScript(join("node_modules", "typescript", "bin", "tsc"), "--noEmit"));
-check("unit tests", () => nodeScript(join("scripts", "run-tests.mjs")));
+let unitOutput = "";
+check("unit tests", async () => (unitOutput = await nodeScript(join("scripts", "run-tests.mjs"))));
+check("no skipped, focused or to-do tests", () => {
+  const hits = guard.forbiddenMarkers(guard.readTestFiles(join(root, "test")));
+  assert.deepEqual(hits, [], `Remove these markers:\n${hits.join("\n")}`);
+  return "none";
+});
 check("stdio smoke test", smokeTest);
 
 // ---------- Stage 2: live, read-only ----------
@@ -100,7 +112,7 @@ async function liveChecks(configFile) {
   assert.ok(raw.sheetId, `"sheetId" is missing in ${configFile}`);
   process.env.GOOGLE_APPLICATION_CREDENTIALS = path("credentials");
 
-  register();
+  stage = "live";
   const load = (file) => import(new URL(`../src/${file}`, import.meta.url).href);
   const { loadConfig } = await load("config.ts");
   const { loadRules } = await load("rules/load.ts");
@@ -367,6 +379,20 @@ if (fromEnv || existsSync(configFile)) {
 
 // ---------- Report ----------
 
+const BASELINE_CHECK = "baseline: no fewer unit tests, no missing check";
+await Promise.all(checks.map((c) => c.result));
+stage = "static";
+check(BASELINE_CHECK, () => {
+  if (!existsSync(baselineFile)) {
+    if (writeBaseline) return "No baseline yet; this run writes the first.";
+    throw new Error("test/verify-baseline.json is missing: run npm run verify:baseline.");
+  }
+  const base = JSON.parse(readFileSync(baselineFile, "utf8"));
+  const problems = guard.compareBaseline(base, { tests: guard.testCount(unitOutput), names: checks.map((c) => c.name), live: !skipped });
+  assert.deepEqual(problems, [], problems.join("\n"));
+  return `${guard.testCount(unitOutput)} unit tests (baseline ${base.tests}); all ${base.static.length + (skipped ? 0 : base.live.length)} baseline checks ran.`;
+});
+
 const log = [`verify ${new Date().toISOString()}`];
 let failed = 0;
 for (const { name, result } of checks) {
@@ -375,9 +401,20 @@ for (const { name, result } of checks) {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
   log.push(`\n=== ${ok ? "PASS" : "FAIL"} ${name}`, detail ?? "");
 }
+if (writeBaseline) {
+  if (failed > 0 || skipped) {
+    console.log("Baseline NOT written: it is written only from a passing run with the live checks.");
+    process.exitCode = 1;
+  } else {
+    const names = (s) => checks.filter((c) => c.stage === s).map((c) => c.name);
+    const base = { tests: guard.testCount(unitOutput), static: names("static"), live: names("live") };
+    writeFileSync(baselineFile, `${JSON.stringify(base, null, 2)}\n`);
+    console.log(`Baseline written: ${base.tests} unit tests, ${base.static.length + base.live.length} checks.`);
+  }
+}
 if (skipped) console.log("SKIP live checks (no private config)");
 mkdirSync(dirname(logFile), { recursive: true });
 writeFileSync(logFile, log.join("\n"));
 if (failed > 0) console.log("Details: .claude/handoff/verify-last.log");
 console.log(failed > 0 ? `VERIFY: FAILED (${failed} of ${checks.length})` : `VERIFY: PASSED (${checks.length} checks)`);
-process.exitCode = failed > 0 ? 1 : 0;
+process.exitCode = failed > 0 || process.exitCode === 1 ? 1 : 0;

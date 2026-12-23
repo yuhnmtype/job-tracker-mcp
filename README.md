@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.4.** Eleven tools, 247 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.5.** Eleven tools, 252 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -309,6 +309,8 @@ SHEET_ID=... GOOGLE_APPLICATION_CREDENTIALS=... npm run inspect   # MCP Inspecto
 
 The live part of `npm run verify` needs a private JSON file, `../job-tracker-private/verify.json` or the path in `JOB_TRACKER_VERIFY`, with `sheetId`, `credentials`, `rules`, `profile` and `acceptance` (example postings with the expected verdicts); without it those checks are skipped. It never writes to the sheet.
 
+`npm run verify` also fails when the suite has been weakened: fewer unit tests than `test/verify-baseline.json` records, a check named there that did not run, or a skipped, focused or to-do test. New tests and checks are fine. `npm run verify:baseline` rewrites the baseline, but only from a run that already passes against it, so it can only go up.
+
 CI runs typecheck and tests on Ubuntu and Windows with Node 22 and 24 on every push. Dependabot proposes grouped dependency updates weekly, and CodeQL scans the code.
 
 ```
@@ -355,6 +357,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.2** (done): a model for each sub-agent, writers on Sonnet and the reviewer on Opus.
 - **v0.7.3** (done): text passed to agents verbatim, a warning for a nearly empty last CV page, and AI-assisted work never written as a bare "Built".
 - **v0.7.4** (done): "directed" only where the source says it, and every build call counts toward the writers' limit.
+- **v0.7.5** (done): the CV writer chooses items by what the work did and aims for one page, /apply ends with a short read-before-sending list, and `npm run verify` fails when tests or checks are weakened.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

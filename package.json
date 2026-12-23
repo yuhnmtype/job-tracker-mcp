@@ -1,12 +1,13 @@
 {
   "name": "job-tracker-mcp",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "MCP server for managing a job-application tracker in Google Sheets",
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "verify": "node scripts/verify.mjs",
+    "verify:baseline": "node scripts/verify.mjs --write-baseline",
     "inspect": "npx @modelcontextprotocol/inspector npx tsx src/index.ts"
   },
   "keywords": [],

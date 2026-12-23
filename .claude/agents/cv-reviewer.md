@@ -21,8 +21,9 @@ cannot. Call `get_profile` and read the cited source next to every line or sente
 1. **Same meaning.** No wider scope, stronger verb or bigger role than the source. No team work shown as solo work, no
    limit dropped that changes the claim ("simulated", "in progress", "course only", "did not beat the baseline"), and no
    result implied that the source does not state. Read the headline the same way.
-2. **Relevance.** Use `match_profile` with the posting's keywords: is the strongest evidence for the required skills there
-   and near the top? Does anything earn no place for this role?
+2. **Relevance.** Use `match_profile` with the posting's keywords, and read the profile's items for what their work did,
+   not only their words: is the strongest evidence for each required area there and near the top? Name any profile item
+   that is clearly stronger evidence for a required area than one the CV kept. Does anything earn no place for this role?
 3. **Gaps.** A required skill the profile lacks must not be claimed or hinted at.
 4. **Fits the posting.** The headline and any line on what the applicant is looking for must not contradict the posting:
    duration, start date, location, type of role. "Seeking a 12-month placement" for a 47-week role is a change.
@@ -33,6 +34,8 @@ For a CV also check:
 6. **Order.** The sections and items come in the order that suits this role.
 7. **Length.** At most 2 A4 pages (the dry run gives the PDF's page count), with nothing padded. A last page holding only
    a few lines (the dry run warns "Page N holds only about K lines") is a `[style]` point: cut to one page fewer or fill it.
+   For a placement, internship or graduate role, a 2-page CV whose second page holds weaker material than the first is a
+   `[style]` point: "cut to one page: drop X, Y".
 
 For a letter also check:
 

@@ -47,8 +47,15 @@ character for character: no HTML entities, no Markdown escaping, no reformatting
    the same rounds and the same limit apply. Do not write, fix or review the letter yourself.
 8. **Show me the letter.** Call `build_letter` yourself with the final letter, its `employerFacts`, the same `jobKeywords`
    and `dryRun: true`, and show me its full text and the reviewer's last verdict, with open points and `TRANSPORT:` lines as in step 6. Put an
-   Indeed message in a code block of its own, ready to paste. Then ask whether to write the files (the CV, and the cover
-   letter if there is one), and wait.
+   Indeed message in a code block of its own, ready to paste.
+
+   After the documents, show **Check before sending**, under 15 lines, so my own read takes two minutes:
+   - the company and job title as the posting states them;
+   - every number and date in the CV and the letter, each with the profile line it comes from (from `get_profile`);
+   - any sentence a reviewer flagged as `[style]` about its wording;
+   - and last: "Read every sentence: is each one true for you?"
+
+   Then ask whether to write the files (the CV, and the cover letter if there is one), and wait.
 9. **Write the files** only after I say yes to them: call `build_cv`, and `build_letter` for a cover letter, with exactly
    what I saw and without `dryRun` (for an Indeed application add `maxPages: 2` to `build_cv`, or keep 1 if I asked for
    one page), then show me the paths. An Indeed message has no file. If I ask for a change, send it to the writer of that
