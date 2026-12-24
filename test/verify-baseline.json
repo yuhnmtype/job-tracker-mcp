@@ -1,5 +1,5 @@
 {
-  "tests": 254,
+  "tests": 258,
   "static": [
     "typecheck",
     "unit tests",
@@ -27,6 +27,7 @@
     "rank order: Bank of England - Data above Cambridge Consultants - Embedded",
     "rank order: Honda - Digital & Data above Cambridge Consultants - Embedded",
     "build_cv accepts a valid CV",
+    "get_document returns the CV build_cv saved, byte for byte",
     "build_cv refuses a changed number",
     "build_cv refuses an added Azure claim",
     "build_cv refuses a Power BI headline without its Skills line",

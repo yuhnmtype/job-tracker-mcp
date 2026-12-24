@@ -6,6 +6,7 @@ import { renderPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderTxt } from "../cv/render/txt.ts";
 import { countWords, resolveCv } from "../cv/resolve.ts";
 import { cvSchema } from "../cv/schema.ts";
+import { decodeDeep, saveDoc } from "../cv/store.ts";
 import { validateCv } from "../cv/validate.ts";
 import { guard, listIssues, refusal, type Deps, type Outcome } from "./shared.ts";
 
@@ -35,14 +36,15 @@ export const buildCvInput = z.object({
 export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>): Promise<Outcome> {
   const input = buildCvInput.parse(raw);
   const { profile, source } = await deps.loadProfile();
-  const { company, role } = input.cv.target;
+  const doc = decodeDeep(input.cv);
+  const { company, role } = doc.target;
 
-  const { errors, warnings } = validateCv(input.cv, profile, input.jobKeywords);
+  const { errors, warnings } = validateCv(doc, profile, input.jobKeywords);
   if (errors.length > 0) return refusal("CV", errors, warnings, source);
 
   // Paid work is the evidence a first CV most lacks: every Experience item stays, if only as one line.
   const cites = new Set(
-    input.cv.sections
+    doc.sections
       .flatMap((s) => [...s.items.flatMap((it) => [it.ref, ...it.bullets.flatMap((b) => b.sources)]), ...s.lines.flatMap((l) => l.sources)])
       .map((id) => id.split("#")[0]!)
   );
@@ -52,7 +54,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
     }
   }
 
-  const cv = resolveCv(input.cv, profile);
+  const cv = resolveCv(doc, profile);
   const text = renderTxt(cv);
   const formats = [...new Set(input.formats)];
   const odd = formats.includes("pdf") ? unsupportedInPdf(text) : [];
@@ -74,6 +76,8 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
     ...(warnings.length > 0 ? [`Warnings (${warnings.length}):`, ...listIssues(warnings)] : ["No warnings."]),
     "The check covers sources, numbers, forbidden terms, unsourced skills and leadership verbs, not meaning: read the CV before sending it.",
   ];
+  const docId = await saveDoc(deps.docDir(), { kind: "cv", document: doc, text, pages: pdf.pages, lastPageLines: pdf.lastPageLines, report: report.join("\n") });
+  report.unshift(`docId: ${docId} (get_document reads it back)`);
   if (input.dryRun) {
     return { ok: true, text: [`DRY RUN: CV for ${company} / ${role} is valid. Nothing was written.`, "", text, ...report].join("\n") };
   }

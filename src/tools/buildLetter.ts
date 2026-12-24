@@ -5,6 +5,7 @@ import { writeCvFiles } from "../cv/output.ts";
 import { renderLetterDocx } from "../cv/render/docx.ts";
 import { renderLetterPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderLetterBody, renderLetterTxt } from "../cv/render/txt.ts";
+import { decodeDeep, saveDoc } from "../cv/store.ts";
 import { jobKeywordsInput } from "./buildCv.ts";
 import { guard, refusal, type Deps, type Outcome } from "./shared.ts";
 
@@ -20,36 +21,41 @@ export const buildLetterInput = z.object({
 });
 
 export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetterInput>): Promise<Outcome> {
-  const { letter: doc, employerFacts, jobKeywords, dryRun } = buildLetterInput.parse(raw);
+  const input = buildLetterInput.parse(raw);
+  const { jobKeywords, dryRun } = input;
+  const { letter: doc, employerFacts } = decodeDeep({ letter: input.letter, employerFacts: input.employerFacts });
   const { profile, source } = await deps.loadProfile();
   const { company, role } = doc.target;
 
   const errors = validateLetter(doc, profile, employerFacts, jobKeywords);
   if (errors.length > 0) return refusal("Letter", errors, [], source);
 
-  const letter = resolveLetter(doc, profile);
+  const resolved = resolveLetter(doc, profile);
   const report = [
     `Words: ${letterWords(doc)}.`,
     "The check covers sources, numbers, forbidden terms, unsourced skills and leadership verbs, not meaning: read it before sending it.",
   ];
   if (doc.kind === "indeed-message") {
-    return { ok: true, text: [`Indeed message for ${company} / ${role} is valid. No file is written for a message.`, "", renderLetterBody(letter), ...report].join("\n") };
+    const body = renderLetterBody(resolved);
+    report.unshift(`docId: ${await saveDoc(deps.docDir(), { kind: "indeed-message", document: { letter: doc, employerFacts }, text: body, report: report.join("\n") })} (get_document reads it back)`);
+    return { ok: true, text: [`Indeed message for ${company} / ${role} is valid. No file is written for a message.`, "", body, ...report].join("\n") };
   }
 
-  const txt = renderLetterTxt(letter);
+  const txt = renderLetterTxt(resolved);
   const odd = unsupportedInPdf(txt);
   if (odd.length > 0) report.unshift(`Warning: the PDF font cannot show ${odd.join(" ")}; they are simplified there.`);
-  const pdf = await renderLetterPdf(letter);
+  const pdf = await renderLetterPdf(resolved);
   if (pdf.pages > 1) {
     const message = `The PDF has ${pdf.pages} A4 pages; the limit is 1. Use fewer or shorter paragraphs.`;
     return refusal("Letter", [{ where: "length", message }], [], source);
   }
   report.unshift(`PDF pages: ${pdf.pages}.`);
+  report.unshift(`docId: ${await saveDoc(deps.docDir(), { kind: "cover-letter", document: { letter: doc, employerFacts }, text: txt, pages: pdf.pages, report: report.join("\n") })} (get_document reads it back)`);
   if (dryRun) {
     return { ok: true, text: [`DRY RUN: cover letter for ${company} / ${role} is valid. Nothing was written.`, "", txt, ...report].join("\n") };
   }
-  const paths = await writeCvFiles(deps.cvDir(), { name: letter.name, kind: "Cover_Letter", company, date: deps.today() }, [
-    { format: "docx", data: await renderLetterDocx(letter) },
+  const paths = await writeCvFiles(deps.cvDir(), { name: resolved.name, kind: "Cover_Letter", company, date: deps.today() }, [
+    { format: "docx", data: await renderLetterDocx(resolved) },
     { format: "pdf", data: pdf.data },
     { format: "txt", data: txt },
   ]);

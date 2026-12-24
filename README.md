@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.6.** Eleven tools, 254 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.7.** Fourteen tools, 258 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -67,6 +67,8 @@ Waiting for at least 7 days (3):
 | `list_applications` | Lists applications and the watching section with row numbers, status, date and notes; filters by tab, status or company. Also reports application rows stranded below the block, which the other tools cannot see. | no |
 | `build_cv` | Checks a tailored CV against your profile, then writes it as `.docx`, `.pdf` and `.txt`. Refuses any line without a source, any number the source does not state and anything on the "Never claim" list. See [CV builder](#cv-builder). | files only |
 | `build_letter` | Checks a cover letter or a short Indeed message by the same rules. Writes a cover letter as `.docx`, `.pdf` and `.txt`; returns an Indeed message as text. See [Letters](#letters). | files only |
+| `get_document` | Returns a CV or letter that `build_cv` or `build_letter` accepted, by the `docId` they return: its JSON, plain text and report. | no |
+| `save_posting` / `get_posting` | Save a posting's text once and read it back by `postingId`, so agents pass ids instead of copies. | temp file only |
 
 Every write tool accepts `dryRun: true` to preview the change without writing. For the sheet, the preview shows the exact cell text; for a CV or letter, the plain text.
 
@@ -276,14 +278,16 @@ posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you: 
 
 | Who | Model | Does | Tools |
 |---|---|---|---|
-| `cv-writer` | Sonnet | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv` |
-| `letter-writer` | Sonnet | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter` |
-| `cv-reviewer` | Opus | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile` |
+| `cv-writer` | Sonnet | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv`, `get_posting`, `get_document` |
+| `letter-writer` | Sonnet | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter`, `get_posting`, `get_document` |
+| `cv-reviewer` | Opus | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile`, `get_document`, `get_posting` |
 | You | | Read the final texts, the verdicts and the gaps, say whether it is an Indeed application, and whether to write the files and the tracker row | |
 
 The two writers run on Sonnet, because they use the most tokens and `build_cv` and `build_letter` refuse their factual mistakes; the reviewer always runs on Opus, because it is the only check of meaning.
 
-Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round; style points are shown to you as suggestions.
+Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round, in which each such line is deleted or put back into its source's own words; style points are shown to you as suggestions.
+
+Agents never copy a posting or a document to each other. Every accepted `build_cv` or `build_letter` call (dry run too) saves the document in a temp-folder store and returns a `docId` made from its content; agents pass ids and read with `get_document` and `get_posting`. Before writing files, `/apply` checks that the copy it sends gives the same `docId` as the one you saw.
 
 The reviewer is separate because a writer tends to agree with its own wording. It sees the posting and the document, not the writer's reasons, and it cannot build or change anything.
 
@@ -359,6 +363,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.4** (done): "directed" only where the source says it, and every build call counts toward the writers' limit.
 - **v0.7.5** (done): the CV writer chooses items by what the work did and aims for one page, /apply ends with a short read-before-sending list, and `npm run verify` fails when tests or checks are weakened.
 - **v0.7.6** (done): a letter may name the job by a part of its title ("the Data Analysis & Automation Internship"), `build_cv` warns when the CV leaves out an Experience item, and /apply asks "Indeed or not?" only when the source is unknown.
+- **v0.7.7** (done): documents and the posting passed between agents by id, HTML entities such as `&amp;` decoded in all incoming text, and a last review round that only deletes a line or restores its source's wording.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

@@ -42,6 +42,16 @@ export const cvSchema = z.strictObject({
 
 export type CvDocument = z.output<typeof cvSchema>;
 
-/** One clean line: no line breaks, control characters or invisible characters (they can break a .docx or hide a word). */
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/** "&amp;" back to "&", in one pass, so "&amp;lt;" becomes "&lt;" and no further. A model's HTML-escaped copy is not what was meant. */
+export const decodeEntities = (s: string): string =>
+  s.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (all, name?: string, dec?: string, hex?: string) => {
+    if (name) return NAMED[name.toLowerCase()]!;
+    const code = dec ? Number(dec) : parseInt(hex!, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
+
+/** One clean line: no HTML entities, line breaks, control characters or invisible characters (they can break a .docx or hide a word). */
 export const cleanText = (s: string): string =>
-  s.normalize("NFC").replace(/[\p{Cc}\s]+/gu, " ").replace(/\p{Cf}/gu, "").trim();
+  decodeEntities(s).normalize("NFC").replace(/[\p{Cc}\s]+/gu, " ").replace(/\p{Cf}/gu, "").trim();

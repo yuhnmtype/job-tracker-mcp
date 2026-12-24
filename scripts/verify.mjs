@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -14,12 +15,15 @@ const EXPECTED_TOOLS = [
   "build_cv",
   "build_letter",
   "check_red_flags",
+  "get_document",
+  "get_posting",
   "get_profile",
   "list_applications",
   "list_followups",
   "mark_applied",
   "match_profile",
   "rank_postings",
+  "save_posting",
   "update_status",
 ];
 
@@ -125,6 +129,7 @@ async function liveChecks(configFile) {
   const { runUpdateStatus } = await load("tools/updateStatus.ts");
   const { runBuildCv } = await load("tools/buildCv.ts");
   const { runBuildLetter } = await load("tools/buildLetter.ts");
+  const { runGetDocument } = await load("tools/documents.ts");
   const { rankPostingsInput } = await load("tools/rankPostings.ts");
   const { rankPostings } = await load("rank/engine.ts");
 
@@ -146,6 +151,8 @@ async function liveChecks(configFile) {
     cvDir: () => {
       throw new Error("verify must never write");
     },
+    // The document store holds temp files only.
+    docDir: () => join(tmpdir(), "job-tracker-mcp-verify-docs"),
     today: () => todayLondon(),
   };
 
@@ -271,6 +278,18 @@ async function liveChecks(configFile) {
   check("build_cv accepts a valid CV", async () => {
     const { ok, text } = await tryCv({ experience: flipFirstWord });
     assert.ok(ok, text);
+    return text;
+  });
+  check("get_document returns the CV build_cv saved, byte for byte", async () => {
+    const built = await tryCv({ experience: flipFirstWord });
+    assert.ok(built.ok, built.text);
+    const docId = /docId: (\S+)/.exec(built.text)?.[1];
+    assert.ok(docId, built.text);
+    const { ok, text } = await runGetDocument(deps, { docId });
+    assert.ok(ok, text);
+    // The plain text get_document returns is the one build_cv showed, character for character.
+    const plain = text.slice(text.indexOf("\nText:\n") + 7, text.indexOf("\n\nReport:\n"));
+    assert.ok(built.text.includes(`\n\n${plain}\ndocId: ${docId}`), `Stored text differs from build_cv's:\n${text}`);
     return text;
   });
   check("build_cv refuses a changed number", async () => {

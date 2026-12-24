@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type * as z from "zod/v4";
 import { parseProfile } from "../../src/profile/parse.ts";
 import { rulesSchema } from "../../src/rules/schema.ts";
@@ -109,6 +111,8 @@ export function makeDeps(
       cvDir: () => {
         throw new Error("This test did not set cvDir");
       },
+      // Content-addressed, so tests may share it.
+      docDir: () => join(tmpdir(), "jt-test-docs"),
       today: () => TODAY,
     },
     port,

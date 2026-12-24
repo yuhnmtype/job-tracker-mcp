@@ -15,6 +15,8 @@ export interface Deps {
   loadProfile: () => Promise<LoadedProfile>;
   /** Folder that build_cv and build_letter write into. */
   cvDir: () => string;
+  /** Folder of the document store (build_cv, build_letter, get_document, postings). Only temp files go there. */
+  docDir: () => string;
   /** Injectable clock so tests are deterministic. Returns YYYY-MM-DD (Europe/London). */
   today: () => string;
 }
