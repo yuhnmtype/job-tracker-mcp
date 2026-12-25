@@ -39,6 +39,14 @@ describe("document store", () => {
     await assert.rejects(saveDoc(dir, entry), /already holds a different document/);
   });
 
+  it("survives many saves of the same document at once, and leaves no temporary file", async () => {
+    const entry = { kind: "cv" as const, document: { race: 1 }, text: "t" };
+    const ids = await Promise.all(Array.from({ length: 20 }, (_, i) => saveDoc(dir, { ...entry, report: `r${i}` })));
+    assert.equal(new Set(ids).size, 1);
+    assert.deepEqual((await loadDoc(dir, ids[0]!))!.document, entry.document);
+    assert.deepEqual((await readdir(dir)).filter((f) => f.endsWith(".tmp")), []);
+  });
+
   it("knows nothing of a malformed or missing id, and never leaves its folder", async () => {
     for (const id of ["cv-000000000000", "cv-../../etc", "../cv-1a2b3c4d5e6f", "", "letter-1a2b3c4d5e6f"]) assert.equal(await loadDoc(dir, id), undefined, id);
   });

@@ -20,9 +20,18 @@ export const target = z
   .strictObject({ company: z.string().trim().min(1), role: z.string().trim().min(1) })
   .describe("The posting's company and role, as written there. Used for the file names and the report");
 
-/** The one document every CV file is rendered from. Strict: a stray "dates" or "title" is reported, not ignored. */
+/** The one document every CV file is rendered from. Strict: a stray "dates" or "summary" is reported, not ignored. */
 export const cvSchema = z.strictObject({
   target,
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe(
+      'Short role title under the name, e.g. "Data / AI Placement Student"; the degree is added after it from the profile. Words only from the profile\'s Target, Education and Work authorisation lines. Left out: no title line'
+    ),
   headline: z
     .string()
     .trim()

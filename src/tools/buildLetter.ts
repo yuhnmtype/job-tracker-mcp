@@ -67,7 +67,7 @@ export function registerBuildLetter(server: McpServer, deps: Deps): void {
     "build_letter",
     {
       description:
-        "Validate a cover letter or a short Indeed message against the user's master profile, by the same rules as build_cv: every paragraph cites profile ids, and no fact, number, skill, leadership verb or \"Never claim\" term may go beyond them. Say something about the employer only when it is quoted in employerFacts, taken from the posting. A cover letter (250-400 words, one A4 page) is written as .docx, .pdf and .txt next to the CV; an Indeed message (60-120 words) is returned as text only. Any error means no file is written; fix the text, never the facts. Use dryRun: true to preview. Never overwrites an existing letter.",
+        "Validate a cover letter or a short Indeed message against the user's master profile, by the same rules as build_cv: every paragraph cites profile ids, and no fact, number, skill, leadership verb or \"Never claim\" term may go beyond them. Say something about the employer only when it is quoted in employerFacts, taken from the posting. A cover letter (250-400 words, one A4 page) is written as .docx, .pdf and .txt next to the CV; an Indeed message (60-120 words) is returned as text only. Any error means no file is written; fix the text, never the facts. A cover letter may carry one gap sentence (gap: keyword and sentence) about a required job keyword the profile has no evidence for: one sentence of at most 30 words that says it is not yet used or is being learned; refused in an Indeed message and for any claim. Use dryRun: true to preview. Never overwrites an existing letter.",
       inputSchema: buildLetterInput,
     },
     (input) => guard(() => runBuildLetter(deps, input))

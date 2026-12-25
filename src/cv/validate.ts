@@ -275,7 +275,30 @@ export function createChecker(profile: Profile, jobKeywords: string[] = []) {
     return messages.map((message) => ({ where, message }));
   };
 
-  return { usable, readSources, checkText };
+  return { usable, readSources, checkText, gaps };
+}
+
+/** Joining words a title may add: "Data and AI Placement Student". */
+const TITLE_GLUE = new Set(["and", "or", "of", "in", "for"]);
+
+/**
+ * The short title under the name ("Data / AI Placement Student") claims nothing new: each word comes from the profile's
+ * Target, Education or Work authorisation lines, and the usual checks (numbers, Never claim, skills, verbs, gaps) apply.
+ */
+function checkTitle(title: string, usable: Section[], checkText: ReturnType<typeof createChecker>["checkText"]): Issue[] {
+  const evidence = usable
+    .filter((s) => /^(?:target|workauthori|education)/.test(s.key))
+    .flatMap((s) => [...s.loose.map((b) => b.text), ...s.items.flatMap((it) => [itemText(it), ...it.bullets.map((b) => b.text)])])
+    .join("\n");
+  const known = new Set(evidence.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const words = cleanText(title).match(/[\p{L}\p{N}]+/gu) ?? [];
+  const unknown = [...new Set(words.filter((w) => !known.has(w.toLowerCase()) && !TITLE_GLUE.has(w.toLowerCase())))];
+  const issues: Issue[] = [];
+  if (title.includes("|")) issues.push({ where: "title", message: 'Give only the role part; the degree is added after " | " from the profile.' });
+  if (unknown.length > 0) {
+    issues.push({ where: "title", message: `Uses word(s) not in the profile's Target, Education or Work authorisation lines: ${unknown.join(", ")}.` });
+  }
+  return [...issues, ...checkText("title", title, { text: evidence })];
 }
 
 /** Every document is signed with the profile's name. */
@@ -348,6 +371,7 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
     const loose = usable.filter((s) => /^(?:target|workauthori)/.test(s.key)).flatMap((s) => s.loose.map((b) => b.text));
     errors.push(...checkText("headline", doc.headline, { text: [...used, ...loose].join("\n"), tags: usedTags }));
   }
+  if (doc.title) errors.push(...checkTitle(doc.title, usable, checkText));
 
   for (const [id, places] of citedBy) {
     if (places.length > 1) warnings.push({ where: id, message: `Cited by ${places.length} bullets: ${places.join("; ")}.` });

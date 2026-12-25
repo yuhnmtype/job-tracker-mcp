@@ -260,7 +260,7 @@ async function liveChecks(configFile) {
   }
 
   /** Dry-run a small CV from the real profile; `edit` changes the text of one section's bullet. */
-  const tryCv = async (edit = {}, headline = undefined) => {
+  const tryCv = async (edit = {}, headline = undefined, extra = {}) => {
     const { profile } = await deps.loadProfile();
     const section = (key, heading) => {
       const item = profile.sections.find((s) => s.key.includes(key) && s.items.length > 0)?.items[0];
@@ -270,7 +270,7 @@ async function liveChecks(configFile) {
     };
     const sections = [section("education", "Education"), section("experience", "Experience")];
     assert.ok(sections[1].items[0].bullets.length > 0, "The first Experience item has no bullet");
-    return runBuildCv(deps, { cv: { target: { company: "Verify", role: "Verify" }, headline, sections }, dryRun: true });
+    return runBuildCv(deps, { cv: { target: { company: "Verify", role: "Verify" }, headline, sections, ...extra }, dryRun: true });
   };
   const flipFirstWord = (t) =>
     t.replace(/^\S+/, (w) => (w === w.toLowerCase() ? w.toUpperCase() : w.toLowerCase()));
@@ -322,6 +322,20 @@ async function liveChecks(configFile) {
     assert.ok(!ok && text.includes(`Mentions "${skill}", which the`), text);
     return text;
   });
+  check("build_cv puts the sections in the General CV's order and adds the title line", async () => {
+    // tryCv lists Education before Experience; the layout puts Experience first and adds the degree after the title.
+    const { ok, text } = await tryCv({ experience: flipFirstWord }, undefined, { title: "Data / AI Placement Student" });
+    assert.ok(ok, text);
+    assert.match(text, /\nData \/ AI Placement Student \| [^\n]+, [^\n]+\n/);
+    const at = (h) => text.indexOf(`\n${h}\n`);
+    assert.ok(at("EXPERIENCE") > 0 && at("EXPERIENCE") < at("EDUCATION AND CERTIFICATIONS"), text);
+    return text;
+  });
+  check("build_cv refuses a title word the profile does not state", async () => {
+    const { ok, text } = await tryCv({ experience: flipFirstWord }, undefined, { title: "Senior Quantum Engineer" });
+    assert.ok(!ok && /\[title\] Uses word\(s\) not in the profile's Target, Education or Work authorisation lines: .*Quantum/.test(text), text);
+    return text;
+  });
   check("build_cv reports the PDF page count", async () => {
     const { text } = await tryCv({ experience: flipFirstWord });
     assert.match(text, /PDF pages: 1\./);
@@ -369,7 +383,7 @@ async function liveChecks(configFile) {
   });
 
   /** Dry-run a letter made of real profile lines, cut or filled up to `words`; `opening` is its first sentence. */
-  const tryLetter = async (kind, words, opening = "") => {
+  const tryLetter = async (kind, words, opening = "", extra = {}, jobKeywords = []) => {
     const { profile } = await deps.loadProfile();
     const bullets = profile.sections.filter((s) => s.key.includes("experience")).flatMap((s) => s.items).flatMap((it) => it.bullets);
     assert.ok(bullets.length > 0, "The profile has no Experience bullet");
@@ -382,7 +396,7 @@ async function liveChecks(configFile) {
       used.push({ text: part.join(" "), sources: [b.id] });
     }
     used[0].text = `${opening} ${used[0].text}`;
-    return runBuildLetter(deps, { letter: { target: { company: "Verify", role: "Verify" }, kind, paragraphs: used }, dryRun: true });
+    return runBuildLetter(deps, { letter: { target: { company: "Verify", role: "Verify" }, kind, paragraphs: used, ...extra }, jobKeywords, dryRun: true });
   };
 
   check("build_letter accepts a valid cover letter", async () => {
@@ -393,6 +407,12 @@ async function liveChecks(configFile) {
   check("build_letter refuses an employer number that is not in employerFacts", async () => {
     const { ok, text } = await tryLetter("cover-letter", 300, "Your 987654 customers matter.");
     assert.ok(!ok && text.includes('"987654" is not in the cited sources'), text);
+    return text;
+  });
+  check("build_letter accepts one honest gap sentence", async () => {
+    const sentence = "I have not yet used COBOL and plan to learn it before the placement starts.";
+    const { ok, text } = await tryLetter("cover-letter", 300, "", { gap: { keyword: "COBOL", sentence } }, ["COBOL"]);
+    assert.ok(ok && text.includes(sentence), text);
     return text;
   });
   check("build_letter refuses an Indeed message over 120 words", async () => {

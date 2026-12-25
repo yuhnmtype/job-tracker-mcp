@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { escapeRegExp, keywordInText } from "../profile/match.ts";
+import { escapeRegExp, keywordInText, normKw } from "../profile/match.ts";
 import type { Profile } from "../profile/parse.ts";
 import { contactOf, countWords } from "./resolve.ts";
 import { cleanText, sources, target } from "./schema.ts";
@@ -25,6 +25,13 @@ export const letterSchema = z.strictObject({
     .min(1)
     .describe("The body only: no address, greeting, sign-off or name"),
   signOff: z.string().trim().min(1).optional().describe("Leave out: the right one is chosen from the greeting"),
+  gap: z
+    .strictObject({
+      keyword: z.string().trim().min(1).describe("One of jobKeywords that the profile has no evidence for"),
+      sentence: z.string().trim().min(1).describe('One sentence, at most 30 words: "I have not yet used X and plan to learn it ...". Never a claim, never an apology'),
+    })
+    .optional()
+    .describe("Cover letters only, and only when the posting REQUIRES a skill the profile lacks: one honest sentence about it. Added at the end of the paragraph before the closing one"),
 });
 export type LetterDocument = z.output<typeof letterSchema>;
 
@@ -70,7 +77,41 @@ export function roleSegments(role: string): RegExp[] {
 
 const signOffOf = (doc: LetterDocument): string => cleanText(doc.signOff ?? salutation(doc).signOffs[0]!).replace(/,$/, "");
 
-export const letterWords = (doc: LetterDocument): number => countWords(doc.paragraphs.map((p) => p.text).join("\n"));
+export const letterWords = (doc: LetterDocument): number => countWords([...doc.paragraphs.map((p) => p.text), doc.gap?.sentence ?? ""].join("\n"));
+
+const GAP_MAX_WORDS = 30;
+/** A gap sentence says what is missing or being learned... */
+const GAP_LIMIT = /\b(?:not yet|have not|haven't|has not|hasn't|never|yet to|no (?:experience|hands-on)|(?:am|I'm) (?:now )?learning|(?:plan|keen|willing|eager|ready|aim|intend|would like) to learn|basic|only through)\b/i;
+/** ...and never claims it. "I have not yet used" is not "I have used". */
+const GAP_CLAIM = /\b(?:proficient|experienced|expert|skilled|strong|extensive|fluent|advanced|solid|confident)\b|\bI(?:'ve| have| had)?\s+(?:already\s+)?(?:used|built|developed|worked|applied|written|wrote|coded|deployed|delivered|managed|run|ran)\b/i;
+
+/**
+ * The one sentence a cover letter may say about a gap. Its keyword must be a real gap of this job (in jobKeywords, no
+ * evidence in the profile); only that keyword is exempt from the gap check, every other check of checkText applies.
+ */
+function checkGap(doc: LetterDocument, jobKeywords: string[], checker: ReturnType<typeof createChecker>): Issue[] {
+  const gap = doc.gap;
+  if (!gap) return [];
+  const where = "gap";
+  if (doc.kind !== "cover-letter") return [{ where, message: "A gap sentence belongs only in a cover letter, never in an Indeed message." }];
+  const errors: Issue[] = [];
+  const keyword = cleanText(gap.keyword);
+  const sentence = cleanText(gap.sentence);
+  if (!jobKeywords.some((k) => normKw(k) === normKw(keyword))) errors.push({ where, message: `"${keyword}" is not one of jobKeywords.` });
+  else if (!checker.gaps.some((k) => normKw(k) === normKw(keyword))) {
+    errors.push({ where, message: `The profile has evidence for "${keyword}", so it is no gap: show that evidence instead.` });
+  }
+  if (!keywordInText(sentence, keyword)) errors.push({ where, message: `The sentence must name "${keyword}".` });
+  if (/[.!?]["')]?\s+\S/.test(sentence)) errors.push({ where, message: "Write exactly one sentence." });
+  const words = countWords(sentence);
+  if (words > GAP_MAX_WORDS) errors.push({ where, message: `The sentence has ${words} words; at most ${GAP_MAX_WORDS}.` });
+  if (GAP_CLAIM.test(sentence) || !GAP_LIMIT.test(sentence)) {
+    errors.push({ where, message: `Say that "${keyword}" is not yet used or is being learned ("I have not yet used ..."); never claim use or experience of it.` });
+  }
+  // Only the keyword itself is exempt: numbers, Never claim terms, other skills and leadership verbs are checked as anywhere else.
+  const rest = sentence.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(keyword)}(?![\\p{L}\\p{N}])`, "giu"), " ");
+  return [...errors, ...checker.checkText(where, rest, { text: "" })];
+}
 
 /**
  * Check a letter with the same rules as the CV. Pure. Any error means the letter must not be used.
@@ -78,7 +119,8 @@ export const letterWords = (doc: LetterDocument): number => countWords(doc.parag
  * applicant. Whether a sentence about the employer is true to them is for the reviewer.
  */
 export function validateLetter(doc: LetterDocument, profile: Profile, employerFacts: string[] = [], jobKeywords: string[] = []): Issue[] {
-  const { readSources, checkText } = createChecker(profile, jobKeywords);
+  const checker = createChecker(profile, jobKeywords);
+  const { readSources, checkText } = checker;
   const errors: Issue[] = [];
   const { company, role } = doc.target;
 
@@ -109,6 +151,7 @@ export function validateLetter(doc: LetterDocument, profile: Profile, employerFa
   }
   if (!signOffs.includes(signOffOf(doc))) errors.push({ where: "signOff", message: `Use "${signOffs.join('" or "')}", or leave it out.` });
 
+  errors.push(...checkGap(doc, jobKeywords, checker));
   const words = letterWords(doc);
   const { min, max, label } = WORDS[doc.kind];
   if (words < min || words > max) errors.push({ where: "length", message: `The paragraphs have ${words} words; ${label} needs ${min} to ${max}.` });
@@ -124,6 +167,16 @@ export interface ResolvedLetter {
   signOff: string;
 }
 
+/** The paragraphs, with the gap sentence ending the one before the closing paragraph (or the only one). */
+function withGap(doc: LetterDocument): string[] {
+  const out = doc.paragraphs.map((p) => cleanText(p.text));
+  if (doc.gap) {
+    const at = Math.max(0, out.length - 2);
+    out[at] = `${out[at]} ${cleanText(doc.gap.sentence)}`;
+  }
+  return out;
+}
+
 /** Call it only on a document validateLetter accepts. */
 export function resolveLetter(doc: LetterDocument, profile: Profile): ResolvedLetter {
   const { name, line } = contactOf(profile);
@@ -131,7 +184,7 @@ export function resolveLetter(doc: LetterDocument, profile: Profile): ResolvedLe
     name,
     contact: line,
     greeting: `${salutation(doc).greeting},`,
-    paragraphs: doc.paragraphs.map((p) => cleanText(p.text)),
+    paragraphs: withGap(doc),
     signOff: `${signOffOf(doc)},`,
   };
 }

@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type * as z from "zod/v4";
 import { defaultCvDir } from "../src/cv/output.ts";
-import { contactOf, resolveCv } from "../src/cv/resolve.ts";
+import { contactOf, degreeOf, orderSections, resolveCv } from "../src/cv/resolve.ts";
 import { renderTxt } from "../src/cv/render/txt.ts";
 import { cvSchema } from "../src/cv/schema.ts";
 import { neverClaimTerms, numberTokens, validateCv } from "../src/cv/validate.ts";
@@ -292,15 +292,49 @@ describe("schema, contact and text", () => {
   });
 
   it("uses only the known contact fields and the first form of the name", () => {
-    assert.deepEqual(contactOf(profile), { name: "Sam Example", line: "Anytown, UK | 01632 960123 | sam@example.com | github.com/sam-example" });
+    assert.deepEqual(contactOf(profile), { name: "Sam Example", line: "sam@example.com | 01632 960123 | Anytown, UK | github.com/sam-example" });
   });
 
   it("renders plain text with headings and facts copied from the profile", () => {
     const txt = renderTxt(resolveCv(cvSchema.parse(GOOD), profile));
-    assert.ok(txt.startsWith("Sam Example\nAnytown, UK | "));
+    assert.ok(txt.startsWith("Sam Example\nsam@example.com | "));
+    assert.match(txt, /\n\nPROFILE\nComputer Science student/);
     assert.match(txt, /\nEXPERIENCE\nData Analyst \| Example Analytics \| Remote \| Jun 2026 - Present\n- Cleaned 1,500 records/);
-    assert.match(txt, /\nSKILLS\n- Python, TypeScript, Git\n$/);
+    // The General CV's order, whatever the document's: Profile, Skills, Experience, Projects, Education and certifications.
+    const order = ["PROFILE", "SKILLS", "EXPERIENCE", "PROJECTS", "EDUCATION AND CERTIFICATIONS"].map((h) => txt.indexOf(`\n${h}\n`));
+    assert.ok(order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1]!)), txt);
+    assert.match(txt, /\nEDUCATION AND CERTIFICATIONS\nBSc Computer Science \| Example University \| 2026 - 2030\n- Data structures and web development\n$/);
     assert.ok(!txt.includes("1990"));
+  });
+});
+
+describe("layout: title and section order", () => {
+  const sections = (headings: string[]) => headings.map((heading) => ({ heading, items: [], lines: [`${heading} line`] }));
+
+  it("puts known sections in the General CV's order, merges Education and Certifications, and keeps others last", () => {
+    const out = orderSections(sections(["Certifications", "Interests", "Projects", "Education", "Relevant Experience", "Technical Skills"]));
+    assert.deepEqual(out.map((s) => s.heading), ["Skills", "Experience", "Projects", "Education and certifications", "Interests"]);
+    assert.deepEqual(out[3]!.lines, ["Certifications line", "Education line"]);
+  });
+
+  it("adds the degree from the profile after the title, and shows no title line without one", () => {
+    const withTitle = resolveCv(cvSchema.parse({ ...GOOD, title: "Computer Science Placement" }), profile);
+    assert.equal(withTitle.title, "Computer Science Placement | BSc Computer Science, Example University");
+    assert.match(renderTxt(withTitle), /^Sam Example\nComputer Science Placement \| BSc Computer Science, Example University\nsam@example\.com/);
+    assert.equal(resolveCv(cvSchema.parse(GOOD), profile).title, undefined);
+    assert.equal(degreeOf(parseProfile("## Education\n### BSc (Hons) Computer Science | University of the West of England (UWE Bristol) | 2026")), "BSc (Hons) Computer Science, UWE Bristol");
+  });
+
+  it("takes title words only from the Target, Education and Work authorisation lines", () => {
+    const p = parseProfile(`${PROFILE}\n## Target\n- A 12-month placement in data or AI\n\n## Work authorisation\n- Student visa\n`);
+    const titled = (title: string) => validateCv(cvSchema.parse({ ...GOOD, title }), p).errors.map((e) => `${e.where}: ${e.message}`).join("\n");
+    assert.equal(titled("Data / AI Placement Student"), "");
+    assert.equal(titled("Data and AI Placement Student"), "");
+    assert.match(titled("Senior Data Engineer"), /^title: Uses word\(s\) not in the profile's Target, Education or Work authorisation lines: Senior, Engineer\.$/);
+    assert.match(titled("Azure Placement Student"), /title: .*Azure/);
+    assert.match(titled("12-month Data Placement Student"), /^$/);
+    assert.match(titled("24-month Data Placement"), /title: .*"24"/);
+    assert.match(titled("Data Placement | MSc"), /title: Give only the role part/);
   });
 });
 
@@ -367,7 +401,7 @@ describe("build_cv", () => {
     const short = await run("pages", { cv: GOOD, dryRun: true, maxPages: 1 });
     assert.match(short.text, /PDF pages: 1\. Last page: about \d+ lines\.\nNo warnings/);
     const two = { cv: long(200), dryRun: true };
-    assert.match((await run("pages", two)).text, /PDF pages: 2\. Last page: about 19 lines\.\nNo warnings/);
+    assert.match((await run("pages", two)).text, /PDF pages: 2\. Last page: about 23 lines\.\nNo warnings/);
     assert.equal((await run("pages", { ...two, maxPages: 2 })).ok, true);
     const refused = await run("pages", { cv: long(200), maxPages: 1 });
     assert.equal(refused.ok, false);

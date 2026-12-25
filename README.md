@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.7.** Fourteen tools, 258 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.7.8.** Fourteen tools, 267 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -103,7 +103,7 @@ Requires **Node.js 22 or later** (CI runs 22 and 24).
 
 ```sh
 npm install
-npm test            # 246 unit tests, no Google account needed
+npm test            # 267 unit tests, no Google account needed
 npm run typecheck
 ```
 
@@ -238,7 +238,10 @@ The CV is **refused**, and no file is written, when:
 - a text uses a term from your "Never claim" list that its sources do not state. Terms come from what each line denies: "No UK driving licence" gives `driving licence` and `licence`. A term the text itself denies within the 3 words before it is allowed ("not a real-world predictor", but not "not only Azure");
 - a line, bullet or headline names a skill that the text of its sources does not state. The skills it knows are your own `#tags`, the terms in your Skills section and the posting's `jobKeywords`; other words are not checked. So "with Docker" needs a source that says Docker, even if your Skills section lists it. A source that only carries the `#tag` is not enough: tags help matching, they do not license wording. The title and tech stack of the cited item do count;
 - a text says led, managed, owned, headed, spearheaded, directed, supervised, mentored, architected or founded, in any form, and its sources do not use that verb;
-- a text uses one of the posting's `jobKeywords` that has no evidence in the profile.
+- a text uses one of the posting's `jobKeywords` that has no evidence in the profile;
+- the short title under the name ("Data / AI Placement Student") uses a word that is not in your Target, Education or Work authorisation lines. The degree after it is copied from your first Education item.
+
+The layout follows a one-page "General CV": name, title and contact line centred at the top (email, phone, location, LinkedIn, GitHub), then Profile (the headline), Skills, Experience, Projects, and Education and certifications, each under a bold heading with a thin rule; 10.5 pt Helvetica on 13.6 pt lines, 17 mm side margins. The sections and their order are fixed by the layout (a "Certifications" section joins Education; other sections go last); Claude chooses the items and bullets inside each.
 
 It is built **with a warning** when its PDF is over two A4 pages or its last page holds fewer than about 10 lines, a source is used by two bullets, or an item has no bullets. The PDF is rendered on a dry run too, so the page count in the report is the real one (Word may break pages slightly differently). With `maxPages` (1 or 2) a longer CV is refused instead.
 
@@ -262,6 +265,7 @@ A letter outside its length is refused, not just warned about. What differs from
 - The greeting is "Dear Hiring Manager" unless `employerFacts` contains the recipient's name exactly as written, so a title such as "Ms" is never guessed.
 - The company and role may be named even when they contain a gap keyword.
 - A paragraph may state the title, organisation and dates of the item it cites, because a letter does not print them separately.
+- A cover letter (never an Indeed message) may carry one `gap` sentence about a job keyword the profile has no evidence for: exactly one sentence of at most 30 words that names it as not yet used or being learned ("I have not yet used X and plan to learn it ..."). A claim of use or experience is refused, and every other check still applies to the sentence. It is added at the end of the paragraph before the closing one. The writer uses it only for a skill the posting calls required.
 
 The validator cannot tell whether a sentence about the employer is in the posting, or whether an employer's number is used as yours. The reviewer agent checks that, and so should you.
 
@@ -364,6 +368,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.5** (done): the CV writer chooses items by what the work did and aims for one page, /apply ends with a short read-before-sending list, and `npm run verify` fails when tests or checks are weakened.
 - **v0.7.6** (done): a letter may name the job by a part of its title ("the Data Analysis & Automation Internship"), `build_cv` warns when the CV leaves out an Experience item, and /apply asks "Indeed or not?" only when the source is unknown.
 - **v0.7.7** (done): documents and the posting passed between agents by id, HTML entities such as `&amp;` decoded in all incoming text, and a last review round that only deletes a line or restores its source's wording.
+- **v0.7.8** (done): the CV in the General CV layout with a title line and fixed section order, one honest gap sentence allowed in a cover letter, and the document store safe when two builds save the same document at once.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

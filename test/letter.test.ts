@@ -123,6 +123,44 @@ describe("validateLetter", () => {
   });
 });
 
+describe("gap sentence", () => {
+  const KEYWORDS = ["Perl", "Rust", "machine learning"];
+  const gapped = (sentence: string, over: Partial<Letter> = {}, keyword = "Perl") => letter("I cleaned records.", { gap: { keyword, sentence }, ...over });
+  const OK = "I have not yet used Perl and plan to learn it before the placement starts.";
+
+  it("allows one honest sentence about a required skill the profile lacks, at the end of the paragraph before the closing one", () => {
+    assert.equal(messages(gapped(OK), [], KEYWORDS), "");
+    const resolved = resolveLetter(letterSchema.parse(gapped(OK)), profile);
+    assert.ok(resolved.paragraphs[0]!.endsWith(`I cleaned records. ${OK}`), resolved.paragraphs[0]);
+    assert.equal(resolved.paragraphs.length, 2);
+  });
+
+  it("refuses a keyword that is not a real gap of this job", () => {
+    assert.match(messages(gapped(OK), [], []), /gap: "Perl" is not one of jobKeywords/);
+    const learning = "I have not yet used machine learning at work and plan to learn more.";
+    assert.match(messages(gapped(learning, {}, "machine learning"), [], KEYWORDS), /gap: The profile has evidence for "machine learning"/);
+  });
+
+  it("refuses two sentences, more than 30 words, and an Indeed message", () => {
+    assert.match(messages(gapped("I have not yet used Perl. I plan to learn it."), [], KEYWORDS), /gap: Write exactly one sentence/);
+    const long = `I have not yet used Perl and plan to learn it ${"step by step ".repeat(6)}before the placement.`;
+    assert.match(messages(gapped(long), [], KEYWORDS), /gap: The sentence has 3\d words; at most 30/);
+    assert.match(messages(gapped(OK, { kind: "indeed-message" }), [], KEYWORDS), /gap: A gap sentence belongs only in a cover letter/);
+  });
+
+  it("refuses a claim of use or experience", () => {
+    for (const claim of ["I used Perl in a basic script.", "I am proficient in Perl but have not yet used it at work.", "I plan to use Perl."]) {
+      assert.match(messages(gapped(claim), [], KEYWORDS), /gap: Say that "Perl" is not yet used or is being learned/, claim);
+    }
+  });
+
+  it("exempts only its own keyword: numbers, other gaps and leadership verbs are checked as anywhere else", () => {
+    assert.match(messages(gapped("I have not yet used Perl in 3 projects but plan to learn it."), [], KEYWORDS), /gap: "3" is not in the cited sources/);
+    assert.match(messages(gapped("I have not yet used Perl or Rust and plan to learn both."), [], KEYWORDS), /gap: Uses job keyword\(s\) with no evidence in the profile: Rust/);
+    assert.match(messages(gapped("I have not yet used Perl, though I led a team that plans to learn it."), [], KEYWORDS), /gap: Says "led"/);
+  });
+});
+
 describe("build_letter", () => {
   let dir: string;
   before(async () => {

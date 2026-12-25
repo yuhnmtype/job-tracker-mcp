@@ -1,17 +1,30 @@
-import { AlignmentType, Document, HeadingLevel, LevelFormat, Packer, Paragraph, TextRun } from "docx";
+import { AlignmentType, BorderStyle, Document, HeadingLevel, LevelFormat, Packer, Paragraph, TextRun } from "docx";
 import type { ResolvedLetter } from "../letter.ts";
 import type { ResolvedCv } from "../resolve.ts";
 
-const MARGIN = 1000; // twentieths of a point: 50pt, as in the PDF
+// Twentieths of a point, as in the PDF: the letter 50 pt all round, the CV the General CV's 48.5 pt sides and 42.5 pt top and bottom.
+const MARGIN = 1000;
+const LETTER_MARGINS = { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN };
+const CV_MARGINS = { top: 850, right: 970, bottom: 850, left: 970 };
 
 /** Word file: A4, one column, real headings and bullets, no tables or shapes, so applicant systems can read it. */
 export async function renderDocx(cv: ResolvedCv): Promise<Buffer> {
-  const bullet = (text: string) => new Paragraph({ text, numbering: { reference: "bullets", level: 0 }, spacing: { after: 30 } });
-  const children = [new Paragraph({ text: cv.name, heading: HeadingLevel.TITLE })];
-  if (cv.contact) children.push(new Paragraph({ text: cv.contact, spacing: { after: 100 } }));
-  if (cv.headline) children.push(new Paragraph({ text: cv.headline }));
+  const bullets = { reference: "bullets", level: 0 };
+  const bullet = (text: string) => new Paragraph({ text, numbering: bullets });
+  /** A Skills line "Label: values" with its label in bold, as in the PDF. */
+  const line = (text: string) => {
+    const m = /^([^:]{1,40}:)(\s.*)$/.exec(text);
+    return m ? new Paragraph({ numbering: bullets, children: [new TextRun({ text: m[1]!, bold: true }), new TextRun(m[2]!)] }) : bullet(text);
+  };
+  const heading = (text: string) =>
+    new Paragraph({ text, heading: HeadingLevel.HEADING_1, border: { bottom: { style: BorderStyle.SINGLE, size: 5, color: "D3D3D3", space: 1 } } });
+  const centred = (text: string, size: number) => new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text, size })] });
+  const children = [new Paragraph({ text: cv.name, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER })];
+  if (cv.title) children.push(centred(cv.title, 21));
+  if (cv.contact) children.push(centred(cv.contact, 18));
+  if (cv.headline) children.push(heading("Profile"), new Paragraph({ text: cv.headline }));
   for (const s of cv.sections) {
-    children.push(new Paragraph({ text: s.heading, heading: HeadingLevel.HEADING_1 }));
+    children.push(heading(s.heading));
     for (const it of s.items) {
       children.push(
         new Paragraph({
@@ -22,10 +35,10 @@ export async function renderDocx(cv: ResolvedCv): Promise<Buffer> {
         ...it.bullets.map(bullet)
       );
     }
-    children.push(...s.lines.map(bullet));
+    children.push(...s.lines.map(line));
   }
 
-  return pack(`${cv.name} CV`, cv.name, children);
+  return pack(`${cv.name} CV`, cv.name, children, CV_MARGINS);
 }
 
 /** The same page and fonts as the CV. */
@@ -37,7 +50,7 @@ export async function renderLetterDocx(l: ResolvedLetter): Promise<Buffer> {
   return pack(`${l.name} cover letter`, l.name, children);
 }
 
-function pack(title: string, creator: string, children: Paragraph[]): Promise<Buffer> {
+function pack(title: string, creator: string, children: Paragraph[], margin = LETTER_MARGINS): Promise<Buffer> {
   return Packer.toBuffer(
     new Document({
       title,
@@ -68,7 +81,7 @@ function pack(title: string, creator: string, children: Paragraph[]): Promise<Bu
       sections: [
         {
           properties: {
-            page: { size: { width: 11906, height: 16838 }, margin: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN } },
+            page: { size: { width: 11906, height: 16838 }, margin },
           },
           children,
         },

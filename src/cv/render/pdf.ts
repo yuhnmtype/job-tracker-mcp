@@ -14,6 +14,10 @@ const pdfText = (text: string): string => [...text].map((c) => (SUPPORTED.has(c)
 
 const MARGIN = 50;
 
+// The General CV's page (measured from its PDF): 17 mm at the sides, 15 mm top and bottom, 10.5 pt text on 13.6 pt lines.
+const CV = { left: 48.5, right: 48.5, top: 42.5, bottom: 42.5 };
+const LEADING = 13.6;
+
 export interface Pdf {
   data: Buffer;
   pages: number;
@@ -22,8 +26,13 @@ export interface Pdf {
 }
 
 /** An empty A4 page, and `finish` to end it and get the file. */
-function open(title: string, author: string): { doc: PDFKit.PDFDocument; finish: () => Promise<Pdf> } {
-  const doc = new PDFDocument({ size: "A4", margin: MARGIN, lang: "en-GB", info: { Title: title, Author: author } });
+function open(
+  title: string,
+  author: string,
+  margins = { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN },
+  lineHeight?: number
+): { doc: PDFKit.PDFDocument; finish: () => Promise<Pdf> } {
+  const doc = new PDFDocument({ size: "A4", margins, lang: "en-GB", info: { Title: title, Author: author } });
   let pages = 1; // the first page exists before anyone can listen
   doc.on("pageAdded", () => pages++);
   const done = new Promise<Omit<Pdf, "lastPageLines">>((resolve, reject) => {
@@ -33,8 +42,8 @@ function open(title: string, author: string): { doc: PDFKit.PDFDocument; finish:
     doc.on("error", reject);
   });
   const finish = async (): Promise<Pdf> => {
-    // Measured below the last word written, in body-text lines (10.5 pt Helvetica with its gap).
-    const lastPageLines = Math.ceil((doc.y - MARGIN) / doc.font("Helvetica").fontSize(10.5).currentLineHeight(true));
+    // Measured below the last word written, in body-text lines (10.5 pt Helvetica with its gap, unless given).
+    const lastPageLines = Math.ceil((doc.y - margins.top) / (lineHeight ?? doc.font("Helvetica").fontSize(10.5).currentLineHeight(true)));
     doc.end();
     return { ...(await done), lastPageLines };
   };
@@ -53,41 +62,62 @@ export function renderLetterPdf(l: ResolvedLetter): Promise<Pdf> {
   return finish();
 }
 
-/** PDF: A4, one column, built-in Helvetica, real text. */
+/** PDF in the General CV's layout: A4, one column, built-in Helvetica, real text. */
 export function renderPdf(cv: ResolvedCv): Promise<Pdf> {
-  const { doc, finish } = open(`${cv.name} CV`, cv.name);
+  const { doc, finish } = open(`${cv.name} CV`, cv.name, CV, LEADING);
+  const width = doc.page.width - CV.left - CV.right;
 
-  const regular = () => doc.font("Helvetica").fontSize(10.5);
-  const bold = (size: number) => doc.font("Helvetica-Bold").fontSize(size);
+  /** Set the font and return the gap that puts its lines `leading` points apart. */
+  const font = (name: "Helvetica" | "Helvetica-Bold", size: number, leading = LEADING) =>
+    leading - doc.font(name).fontSize(size).currentLineHeight(true);
   /** Start a new page when fewer than `height` points are left, so a heading is not stranded at the bottom. */
   const keep = (height: number) => {
-    if (doc.y + height > doc.page.height - MARGIN) doc.addPage();
+    if (doc.y + height > doc.page.height - CV.bottom) doc.addPage();
   };
-  const bullet = (text: string) => {
-    regular();
-    keep(doc.currentLineHeight());
+  const centred = (text: string, name: "Helvetica" | "Helvetica-Bold", size: number, leading: number) =>
+    doc.text(pdfText(text), CV.left, doc.y, { width, align: "center", lineGap: font(name, size, leading) });
+  /** "Bold part" then " | regular part" on one line, as the item and Skills lines are written. */
+  const boldThen = (head: string, rest: string, x: number, w: number) => {
+    const lineGap = font("Helvetica-Bold", 10.5);
+    doc.text(pdfText(head), x, doc.y, { width: w, lineGap, continued: rest !== "" });
+    if (rest) doc.font("Helvetica").text(pdfText(rest), { lineGap });
+  };
+  const bullet = (text: string, label = false) => {
+    const lineGap = font("Helvetica", 10.5);
+    keep(LEADING);
     const y = doc.y;
-    doc.text("•", MARGIN + 4, y, { lineBreak: false });
-    doc.text(pdfText(text), MARGIN + 14, y, { width: doc.page.width - 2 * MARGIN - 14 });
-    doc.x = MARGIN;
-    doc.moveDown(0.15);
+    doc.fontSize(10).text("•", CV.left + 1, y, { lineBreak: false }).fontSize(10.5);
+    doc.y = y;
+    const m = label ? /^([^:]{1,40}:)(\s.*)$/.exec(text) : null;
+    if (m) boldThen(m[1]!, m[2]!, CV.left + 10.5, width - 10.5);
+    else doc.text(pdfText(text), CV.left + 10.5, y, { width: width - 10.5, lineGap });
+    doc.x = CV.left;
+  };
+  const heading = (text: string) => {
+    keep(60);
+    doc.y += 8;
+    doc.text(pdfText(text), CV.left, doc.y, { width, lineGap: font("Helvetica-Bold", 11.8, 14) });
+    const y = doc.y + 1.6;
+    doc.save().lineWidth(0.6).strokeColor("#d3d3d3").moveTo(CV.left, y).lineTo(CV.left + width, y).stroke().restore();
+    doc.y = y + 3;
   };
 
-  bold(18).text(pdfText(cv.name));
-  if (cv.contact) regular().text(pdfText(cv.contact));
-  if (cv.headline) regular().moveDown(0.5).text(pdfText(cv.headline));
+  centred(cv.name, "Helvetica-Bold", 18, 22);
+  if (cv.title) centred(cv.title, "Helvetica", 10.5, LEADING);
+  if (cv.contact) centred(cv.contact, "Helvetica", 8.8, LEADING);
+  if (cv.headline) {
+    heading("Profile");
+    doc.text(pdfText(cv.headline), CV.left, doc.y, { width, lineGap: font("Helvetica", 10.5) });
+  }
   for (const s of cv.sections) {
-    keep(60);
-    bold(12).moveDown(0.7).text(pdfText(s.heading)).moveDown(0.2);
-    for (const it of s.items) {
-      keep(40);
-      bold(10.5).text(pdfText(it.title), { continued: it.details !== "" });
-      if (it.details) regular().text(pdfText(` | ${it.details}`));
-      doc.moveDown(0.15);
-      it.bullets.forEach(bullet);
-      doc.moveDown(0.25);
-    }
-    s.lines.forEach(bullet);
+    heading(s.heading);
+    s.items.forEach((it, i) => {
+      keep(2 * LEADING + 4);
+      if (i > 0) doc.y += 4;
+      boldThen(it.title, it.details && ` | ${it.details}`, CV.left, width);
+      it.bullets.forEach((b) => bullet(b));
+    });
+    s.lines.forEach((l) => bullet(l, true));
   }
   return finish();
 }
