@@ -4,6 +4,8 @@ export interface Config {
     "full-time": string;
     "part-time": string;
   };
+  /** Read-only inbox of jobs found by the daily alert task. */
+  triageTab: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -19,5 +21,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       "full-time": env.TAB_FULLTIME?.trim() || "Full-time placement",
       "part-time": env.TAB_PARTTIME?.trim() || "Part-time",
     },
+    triageTab: env.TAB_TRIAGE?.trim() || "Triage",
   };
 }

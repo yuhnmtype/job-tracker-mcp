@@ -25,10 +25,14 @@ const postingSchema = z.object({
     .optional()
     .describe('Soft skills the posting asks for, such as "problem solving", "communication" or "teamwork". Shown, never scored'),
   closingDate: z.iso.date().optional().describe("Closing date as YYYY-MM-DD, only if stated"),
+  evidence: z
+    .enum(["jd", "title"])
+    .default("jd")
+    .describe('"jd" if the job description was read, "title" if only the title, company and location are known. A "title" posting is never OK'),
 });
 
 export const rankPostingsInput = z.object({
-  postings: z.array(postingSchema).min(1).max(30).describe("The postings to compare, 1 to 30"),
+  postings: z.array(postingSchema).min(1).max(300).describe("The postings to compare, 1 to 300"),
   limit: z.number().int().min(1).optional().describe("Show only the top N ranked postings. Skipped and closed ones are always listed"),
 });
 
@@ -114,7 +118,7 @@ export function registerRankPostings(server: McpServer, deps: Deps): void {
     "rank_postings",
     {
       description:
-        "Read-only. Compare 1 to 30 job postings at once and return a ranked table that explains every score: the user's red-flag rules plus how well the master profile covers the skills asked for. Pass all postings in one call. Fill facts only from what each posting states: use unknown or leave a field out when it does not say, as for check_red_flags. Split skills into required and nice to have the way the posting does, using concrete skills, tools and methods only. Put things like problem solving, communication and teamwork in softSkills, which are shown but never scored. Keywords listed as gaps have no evidence in the profile: never treat one as a strength or claim it in a CV. This tool reads no web pages and writes nothing.",
+        "Read-only. Compare 1 to 300 job postings at once and return a ranked table that explains every score: the user's red-flag rules plus how well the master profile covers the skills asked for. Pass all postings in one call. Fill facts only from what each posting states: use unknown or leave a field out when it does not say, as for check_red_flags. Split skills into required and nice to have the way the posting does, using concrete skills, tools and methods only. Put things like problem solving, communication and teamwork in softSkills, which are shown but never scored. Keywords listed as gaps have no evidence in the profile: never treat one as a strength or claim it in a CV. This tool reads no web pages and writes nothing.",
       inputSchema: rankPostingsInput,
     },
     (input) => guard(() => runRankPostings(deps, input))

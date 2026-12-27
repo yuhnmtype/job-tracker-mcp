@@ -52,6 +52,7 @@ export const PART_TIME: Grid = [
 export const TEST_CONFIG: Config = {
   sheetId: "test-sheet",
   tabs: { "full-time": "Full-time placement", "part-time": "Part-time" },
+  triageTab: "Triage",
 };
 
 export const TODAY = "2026-11-09";

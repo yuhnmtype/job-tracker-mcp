@@ -1,5 +1,5 @@
 {
-  "tests": 267,
+  "tests": 278,
   "static": [
     "typecheck",
     "unit tests",
@@ -14,6 +14,8 @@
     "list_applications: part-time has applications",
     "list_applications: every part-time watching row is [SKIP]",
     "list_applications: full-time watching has only companies",
+    "list_triage: the real Triage tab has New rows, and a write throws",
+    "list_triage: a Triage row repeating a real application is a duplicate",
     "list_followups runs",
     "update_status dry run changes nothing",
     "rank: FSP - Cyber",

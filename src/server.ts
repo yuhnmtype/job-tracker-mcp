@@ -6,6 +6,7 @@ import { registerCheckRedFlags } from "./tools/checkRedFlags.ts";
 import { registerDocuments } from "./tools/documents.ts";
 import { registerGetProfile } from "./tools/getProfile.ts";
 import { registerListApplications } from "./tools/listApplications.ts";
+import { registerListTriage } from "./tools/listTriage.ts";
 import { registerListFollowups } from "./tools/listFollowups.ts";
 import { registerMatchProfile } from "./tools/matchProfile.ts";
 import { registerMarkApplied } from "./tools/markApplied.ts";
@@ -14,7 +15,7 @@ import { registerUpdateStatus } from "./tools/updateStatus.ts";
 import type { Deps } from "./tools/shared.ts";
 
 export function createServer(deps: Deps): McpServer {
-  const server = new McpServer({ name: "job-tracker", version: "0.7.8" });
+  const server = new McpServer({ name: "job-tracker", version: "0.9.0" });
   registerGetProfile(server, deps);
   registerMatchProfile(server, deps);
   registerBuildCv(server, deps);
@@ -27,5 +28,6 @@ export function createServer(deps: Deps): McpServer {
   registerUpdateStatus(server, deps);
   registerListFollowups(server, deps);
   registerListApplications(server, deps);
+  registerListTriage(server, deps);
   return server;
 }

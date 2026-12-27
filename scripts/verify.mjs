@@ -20,6 +20,7 @@ const EXPECTED_TOOLS = [
   "get_profile",
   "list_applications",
   "list_followups",
+  "list_triage",
   "mark_applied",
   "match_profile",
   "rank_postings",
@@ -126,6 +127,8 @@ async function liveChecks(configFile) {
   const { parseTab } = await load("tracker/parse.ts");
   const { runListApplications } = await load("tools/listApplications.ts");
   const { runListFollowups } = await load("tools/listFollowups.ts");
+  const { runListTriage } = await load("tools/listTriage.ts");
+  const { parseTriage, triage } = await load("tracker/triage.ts");
   const { runUpdateStatus } = await load("tools/updateStatus.ts");
   const { runBuildCv } = await load("tools/buildCv.ts");
   const { runBuildLetter } = await load("tools/buildLetter.ts");
@@ -194,6 +197,25 @@ async function liveChecks(configFile) {
   check("list_applications: full-time watching has only companies", async () => {
     const { text } = await lists["full-time"];
     assert.ok(!text.includes("Not read as companies"), text);
+  });
+
+  check("list_triage: the real Triage tab has New rows, and a write throws", async () => {
+    const { ok, text } = await runListTriage(deps, {});
+    assert.ok(ok, text);
+    assert.match(text, /^[1-9]\d* candidate\(s\)/);
+    await assert.rejects(deps.port.updateRange(deps.config.triageTab, "A1", [[""]]), /verify must never write/);
+    return text.split("\n")[0];
+  });
+  check("list_triage: a Triage row repeating a real application is a duplicate", async () => {
+    const tab = deps.config.tabs["full-time"];
+    const app = parseTab(tab, await deps.port.getValues(tab)).apps[0];
+    assert.ok(app, "No full-time application to try");
+    const [header] = await deps.port.getValues(deps.config.triageTab);
+    const copy = header.map((h) => ({ Company: `${app.company} Ltd`, Role: app.role, Status: "New" })[h] ?? "");
+    const rows = parseTriage(deps.config.triageTab, [header, copy]);
+    const { duplicates } = triage(rows, [{ ...app, tab }], {});
+    assert.equal(duplicates.length, 1);
+    return duplicates[0].reason;
   });
 
   check("list_followups runs", async () => {

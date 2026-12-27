@@ -32,6 +32,8 @@ export interface Posting {
   softSkills?: string[];
   /** YYYY-MM-DD */
   closingDate?: string;
+  /** "title" when the job description was not read: never OK. Default "jd". */
+  evidence?: "jd" | "title";
 }
 
 export interface RankedPosting {
@@ -106,7 +108,13 @@ export function rankPostings(postings: Posting[], rules: Rules, profile: Profile
   const closed: Posting[] = [];
 
   for (const posting of postings) {
-    const { verdict, flags } = evaluate(posting.facts, rules, today);
+    const evaluation = evaluate(posting.facts, rules, today);
+    const { flags } = evaluation;
+    let { verdict } = evaluation;
+    if (posting.evidence === "title" && verdict !== "SKIP") {
+      verdict = "CAUTION";
+      flags.push({ severity: "check", rule: "evidence", message: "title only: JD not read" });
+    }
     if (verdict === "SKIP") {
       skipped.push({ posting, reasons: flags.filter((f) => f.severity === "skip") });
       continue;

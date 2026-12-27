@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.7.8.** Fourteen tools, 267 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.0.** Fifteen tools, 278 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -60,11 +60,12 @@ Waiting for at least 7 days (3):
 | `update_status` | Finds one application by company and updates its status, note and/or date. Refuses without writing if the name matches zero or several rows. | yes |
 | `mark_applied` | Moves a company from the "watching" section into the applications block, keeps its note after "Moved from watching on <date>.", deletes the old row. Refuses rows marked `SKIP` (in the note or the Status column) unless `force: true`, and warns when the company already has an application with another role. | yes |
 | `check_red_flags` | Applies your personal rules (visa, UK residency, driving licence, role type, part-time hours, commute, minimum wage, class clashes) to one posting. Returns `SKIP`, `CAUTION` or `OK` with reasons. | no |
-| `rank_postings` | Compares up to 30 postings at once: your rules plus how well your profile covers the skills asked for. Returns a ranked table that explains every score. See [Ranking](#ranking). | no |
+| `rank_postings` | Compares up to 300 postings at once: your rules plus how well your profile covers the skills asked for. Returns a ranked table that explains every score. A posting whose JD was not read (`evidence: "title"`) is never `OK`. See [Ranking](#ranking). | no |
 | `get_profile` | Returns your master profile (the only facts a CV may use), filtered by section or tag. Contact details only on request; the "Never claim" list is always shown. | no |
 | `match_profile` | Ranks profile items against keywords from a posting and lists keywords with **no evidence**, so a CV leads with real strengths and never claims a gap. A bullet is only credited with keywords it states itself; a tech stack in the heading is reported separately. | no |
 | `list_followups` | Lists dates coming up or overdue, and `Waiting` applications with no news for N days. | no |
 | `list_applications` | Lists applications and the watching section with row numbers, status, date and notes; filters by tab, status or company. Also reports application rows stranded below the block, which the other tools cannot see. | no |
+| `list_triage` | Lists the `New` rows of the Triage tab (jobs your alert task found), with duplicates of tracked applications or earlier Triage rows listed apart, each with its reason. Filters by words and job type. See [/find](#find). | no |
 | `build_cv` | Checks a tailored CV against your profile, then writes it as `.docx`, `.pdf` and `.txt`. Refuses any line without a source, any number the source does not state and anything on the "Never claim" list. See [CV builder](#cv-builder). | files only |
 | `build_letter` | Checks a cover letter or a short Indeed message by the same rules. Writes a cover letter as `.docx`, `.pdf` and `.txt`; returns an Indeed message as text. See [Letters](#letters). | files only |
 | `get_document` | Returns a CV or letter that `build_cv` or `build_letter` accepted, by the `docId` they return: its JSON, plain text and report. | no |
@@ -141,7 +142,7 @@ Check it with `claude mcp list` (it should say **Connected**), then ask Claude:
 
 > "Which applications need a follow-up this week?"
 
-Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME` if your tabs are named differently and `JOB_TRACKER_OUTPUT` for the folder of CVs and letters (see `.env.example`).
+Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME`, `TAB_TRIAGE` if your tabs are named differently and `JOB_TRACKER_OUTPUT` for the folder of CVs and letters (see `.env.example`).
 
 ## Expected sheet layout
 
@@ -208,6 +209,15 @@ score = round(100 x (0.7 x fit + 0.3 x flags))
 - Without a profile file it still ranks, by flags only, and says so.
 
 The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
+
+## /find
+
+`/find` (optionally followed by words such as `part-time Bristol` or `search the web`) turns the Triage tab into a short list. It is read-only and runs on Sonnet without sub-agents:
+
+1. `list_triage` reads the `New` rows by header name (columns may be in any order) and sets duplicates apart: the same company (ignoring Ltd, Plc, Limited, UK, Group) with a role sharing at least 60% of its significant words, or the same link at the same company. Words such as "Internship", "Placement" or "2027" do not count, so two different internships at one firm stay apart.
+2. A cheap pass ranks every candidate on its title alone (`evidence: "title"`, so never `OK`).
+3. Only the top 10 job pages are read, then `check_red_flags` and `rank_postings` run again on what each page states. A page that cannot be read stays "title only". At most 15 pages per run, web search results included.
+4. It shows the top 8, the skips, rows with no link, and where its verdict differs from the one in the sheet, and ends with "Pick one and run /apply <link>".
 
 ## Master profile (private file)
 
@@ -369,6 +379,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.6** (done): a letter may name the job by a part of its title ("the Data Analysis & Automation Internship"), `build_cv` warns when the CV leaves out an Experience item, and /apply asks "Indeed or not?" only when the source is unknown.
 - **v0.7.7** (done): documents and the posting passed between agents by id, HTML entities such as `&amp;` decoded in all incoming text, and a last review round that only deletes a line or restores its source's wording.
 - **v0.7.8** (done): the CV in the General CV layout with a title line and fixed section order, one honest gap sentence allowed in a cover letter, and the document store safe when two builds save the same document at once.
+- **v0.9.0** (done): `/find` and `list_triage`: the Triage tab read by header, duplicates set apart, job pages read for the top 10 only, and a title-only posting never ranked OK.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 
