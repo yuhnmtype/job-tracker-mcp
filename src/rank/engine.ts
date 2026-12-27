@@ -34,6 +34,10 @@ export interface Posting {
   closingDate?: string;
   /** "title" when the job description was not read: never OK. Default "jd". */
   evidence?: "jd" | "title";
+  /** "closed" when the page says the job is expired or not accepting applications: verdict CLOSED, never ranked. */
+  listing?: "open" | "closed" | "unknown";
+  /** The page's own words for a closed listing, shown as the reason. */
+  listingNote?: string;
 }
 
 export interface RankedPosting {
@@ -108,6 +112,10 @@ export function rankPostings(postings: Posting[], rules: Rules, profile: Profile
   const closed: Posting[] = [];
 
   for (const posting of postings) {
+    if (posting.listing === "closed") {
+      closed.push(posting);
+      continue;
+    }
     const evaluation = evaluate(posting.facts, rules, today);
     const { flags } = evaluation;
     let { verdict } = evaluation;

@@ -65,7 +65,9 @@ const GENERIC = new Set([
 
 /** Significant words of a role title: stems of letter words, stop words and numbers dropped ("internship" counts as "intern"). */
 export function roleWords(role: string, dropGeneric = true): Set<string> {
-  const words = (role.toLowerCase().match(/[a-z]+/g) ?? []).filter((w) => !STOP.has(w));
+  // A bracket about hours or the alert ("(part-time or job-share)", "(alert 'part time in BS1')") says nothing about the job.
+  const core = role.replace(/\([^)]*\b(part[\s-]?time|job[\s-]?share|full[\s-]?time|alert)\b[^)]*\)/gi, " ");
+  const words = (core.toLowerCase().match(/[a-z]+/g) ?? []).filter((w) => !STOP.has(w));
   const stems = words.map((w) => (/^intern(s|ship|ships)?$/.test(w) ? "intern" : stem(w)));
   return new Set(dropGeneric ? stems.filter((w) => !GENERIC.has(w)) : stems);
 }

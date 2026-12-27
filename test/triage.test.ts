@@ -6,8 +6,9 @@ import { factsSchema } from "../src/redflags/engine.ts";
 import { rulesSchema } from "../src/rules/schema.ts";
 import type { Grid } from "../src/sheets/port.ts";
 import { runListTriage } from "../src/tools/listTriage.ts";
+import { runRankPostings } from "../src/tools/rankPostings.ts";
 import { matchesFilter, normCompany, parseTriage, roleSimilarity, triage, type TriageRow } from "../src/tracker/triage.ts";
-import { FULL_TIME, PART_TIME, SAMPLE_PROFILE, TEST_CONFIG, TODAY } from "./fixtures/sampleTracker.ts";
+import { FULL_TIME, makeDeps, PART_TIME, SAMPLE_PROFILE, TEST_CONFIG, TODAY } from "./fixtures/sampleTracker.ts";
 
 const HEADER = ["Date found", "Company", "Role", "Location", "Source", "Link", "Verdict", "Reason", "Evidence (JD read / title only)", "Closing date", "Status"];
 const r = (company: string, role: string, link = "", status = "New", location = "London", source = "LinkedIn alert") =>
@@ -144,5 +145,43 @@ describe("rank_postings: evidence", () => {
   it("still skips a title-only posting that breaks a rule", () => {
     const result = rank(p("t", "title", factsSchema.parse({ ...OK_FACTS, sponsorship: "not_offered" })));
     assert.deepEqual(result.skipped.map((s) => s.posting.id), ["t"]);
+  });
+});
+
+describe("triage: hours and alert text in a role are noise", () => {
+  it("pairs roles that differ only by such a bracket or suffix", () => {
+    assert.equal(
+      roleSimilarity("Associate Software Engineer (part-time, job-share or full-time basis stated in alert)", "Associate Software Engineer (alert 'part time in Bristol City Centre')"),
+      1
+    );
+    assert.equal(roleSimilarity("Customer Advisor (part-time or job-share)", "Customer Advisor - part-time"), 1);
+    assert.equal(roleSimilarity("Barista (part time)", "Barista"), 1);
+    assert.equal(roleSimilarity("Barista (Clifton)", "Barista (Cribbs)"), 0.5); // a bracket about something else still counts
+  });
+
+  it("shows the Zurich pair as a duplicate", () => {
+    const grid = [HEADER, r("Zurich Insurance", "Associate Software Engineer (part-time, job-share or full-time basis stated in alert)"), r("Zurich Insurance", "Associate Software Engineer (alert 'part time in Bristol City Centre')")];
+    assert.deepEqual(triage(parseTriage("Triage", grid), [], {}).duplicates.map((d) => d.row.sheetRow), [3]);
+  });
+});
+
+describe("rank_postings: listing", () => {
+  const OK_FACTS = factsSchema.parse({ search: "placement", kind: "placement", sponsorship: "offered", workMode: "remote", hourlyPayGbp: 14 });
+  const p = (id: string, listing?: "open" | "closed" | "unknown", listingNote?: string) => ({
+    id, company: id, role: "Placement", facts: OK_FACTS, requiredKeywords: ["python"], niceKeywords: [], evidence: "jd" as const, listing, listingNote,
+  });
+
+  it("never ranks a closed listing, whatever its score, and keeps open and unknown as before", () => {
+    const res = rankPostings([p("closed", "closed", "This job has expired on Indeed"), p("open", "open"), p("unknown")], rulesSchema.parse({}), parseProfile(SAMPLE_PROFILE), TODAY);
+    assert.deepEqual(res.ranked.map((x) => [x.posting.id, x.verdict]), [["open", "OK"], ["unknown", "OK"]]);
+    assert.deepEqual(res.closed.map((x) => x.id), ["closed"]);
+  });
+
+  it("shows CLOSED with the page's words in the tool output, after the ranked ones", async () => {
+    const { deps } = makeDeps();
+    const out = await runRankPostings(deps, { postings: [p("Gone", "closed", "Not currently accepting applications"), p("Live", "open")] });
+    assert.match(out.text, /^Ranked 1 of 2 posting\(s\); 0 skipped, 1 closed\./);
+    assert.match(out.text, /Closed \(not ranked\):\n {2}- Gone \(Gone \/ Placement\): CLOSED, the page says "Not currently accepting applications"/);
+    assert.ok(out.text.indexOf("Live") < out.text.indexOf("Gone"));
   });
 });

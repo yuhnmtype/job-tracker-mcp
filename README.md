@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.0.** Fifteen tools, 278 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.1.** Fifteen tools, 282 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -60,7 +60,7 @@ Waiting for at least 7 days (3):
 | `update_status` | Finds one application by company and updates its status, note and/or date. Refuses without writing if the name matches zero or several rows. | yes |
 | `mark_applied` | Moves a company from the "watching" section into the applications block, keeps its note after "Moved from watching on <date>.", deletes the old row. Refuses rows marked `SKIP` (in the note or the Status column) unless `force: true`, and warns when the company already has an application with another role. | yes |
 | `check_red_flags` | Applies your personal rules (visa, UK residency, driving licence, role type, part-time hours, commute, minimum wage, class clashes) to one posting. Returns `SKIP`, `CAUTION` or `OK` with reasons. | no |
-| `rank_postings` | Compares up to 300 postings at once: your rules plus how well your profile covers the skills asked for. Returns a ranked table that explains every score. A posting whose JD was not read (`evidence: "title"`) is never `OK`. See [Ranking](#ranking). | no |
+| `rank_postings` | Compares up to 300 postings at once: your rules plus how well your profile covers the skills asked for. Returns a ranked table that explains every score. A posting whose JD was not read (`evidence: "title"`) is never `OK`; one whose page says it is expired or not accepting applications (`listing: "closed"`) is `CLOSED` and never ranked. See [Ranking](#ranking). | no |
 | `get_profile` | Returns your master profile (the only facts a CV may use), filtered by section or tag. Contact details only on request; the "Never claim" list is always shown. | no |
 | `match_profile` | Ranks profile items against keywords from a posting and lists keywords with **no evidence**, so a CV leads with real strengths and never claims a gap. A bullet is only credited with keywords it states itself; a tech stack in the heading is reported separately. | no |
 | `list_followups` | Lists dates coming up or overdue, and `Waiting` applications with no news for N days. | no |
@@ -216,7 +216,7 @@ The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
 
 1. `list_triage` reads the `New` rows by header name (columns may be in any order) and sets duplicates apart: the same company (ignoring Ltd, Plc, Limited, UK, Group) with a role sharing at least 60% of its significant words, or the same link at the same company. Words such as "Internship", "Placement" or "2027" do not count, so two different internships at one firm stay apart.
 2. A cheap pass ranks every candidate on its title alone (`evidence: "title"`, so never `OK`).
-3. Only the top 10 job pages are read, then `check_red_flags` and `rank_postings` run again on what each page states. A page that cannot be read stays "title only". At most 15 pages per run, web search results included.
+3. Job pages are read in that order, skipping rows with no link, until 5 jobs are confirmed open or 15 pages have been tried (web search results included). Bright Network, LinkedIn and Indeed are read in the built-in browser, since they refuse plain fetches; a tracking link that fails is tried once in its plain form. A page that says the job expired makes it `CLOSED`; one that cannot be read stays "title only".
 4. It shows the top 8, the skips, rows with no link, and where its verdict differs from the one in the sheet, and ends with "Pick one and run /apply <link>".
 
 ## Master profile (private file)
@@ -380,6 +380,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.7** (done): documents and the posting passed between agents by id, HTML entities such as `&amp;` decoded in all incoming text, and a last review round that only deletes a line or restores its source's wording.
 - **v0.7.8** (done): the CV in the General CV layout with a title line and fixed section order, one honest gap sentence allowed in a cover letter, and the document store safe when two builds save the same document at once.
 - **v0.9.0** (done): `/find` and `list_triage`: the Triage tab read by header, duplicates set apart, job pages read for the top 10 only, and a title-only posting never ranked OK.
+- **v0.9.1** (done): a page that says the job expired or is not accepting applications makes it `CLOSED`, never ranked; /find reads past rows with no link until 5 jobs are confirmed open; tracking links retried in their plain form; hours and alert brackets ignored in duplicate checks.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

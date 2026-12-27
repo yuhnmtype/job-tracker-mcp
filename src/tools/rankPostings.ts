@@ -29,6 +29,11 @@ const postingSchema = z.object({
     .enum(["jd", "title"])
     .default("jd")
     .describe('"jd" if the job description was read, "title" if only the title, company and location are known. A "title" posting is never OK'),
+  listing: z
+    .enum(["open", "closed", "unknown"])
+    .default("unknown")
+    .describe('"closed" if the page says the job expired, is closed or is not accepting applications; "open" if the page is live. A closed posting gets verdict CLOSED and is never ranked'),
+  listingNote: z.string().optional().describe("For a closed listing, the page's own words, e.g. 'This job has expired on Indeed'"),
 });
 
 export const rankPostingsInput = z.object({
@@ -102,7 +107,7 @@ export async function runRankPostings(deps: Deps, raw: z.input<typeof rankPostin
     }
   }
   if (closed.length > 0) {
-    lines.push("", "Closed (not ranked):", ...closed.map((p) => `  - ${name(p)}: closed on ${p.closingDate}`));
+    lines.push("", "Closed (not ranked):", ...closed.map((p) => `  - ${name(p)}: CLOSED, ${p.listing === "closed" ? `the page says "${p.listingNote ?? "closed"}"` : `closed on ${p.closingDate}`}`));
   }
 
   lines.push(
