@@ -1,5 +1,7 @@
 import * as z from "zod/v4";
 
+export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
 /**
  * Personal rules used by check_red_flags. They live in a private JSON file OUTSIDE the repo
  * (see loadRules), because they describe the user's own situation (visa, home postcode, hours).
@@ -26,7 +28,10 @@ export const rulesSchema = z.strictObject({
   /** Picks the National Minimum Wage band. */
   ageBand: z.enum(["21+", "18-20", "under-18"]).default("21+"),
 
-  /** Optional override of the legal minimum (GBP per hour). Leave out to use the built-in rate table. */
+  /** From this date (YYYY-MM-DD) the 21+ band applies, whatever ageBand says. */
+  turns21On: z.iso.date().optional(),
+
+  /** Personal minimum (GBP per hour). It only raises the floor: the legal minimum for the band still applies when higher. */
   minHourlyWageGbp: z.number().positive().optional(),
 
   partTime: z
@@ -35,6 +40,10 @@ export const rulesSchema = z.strictObject({
       maxHoursPerWeek: z.number().positive().default(20),
       /** Up to this many hours it is worth asking the employer to cap the contract at maxHoursPerWeek. */
       negotiableUpToHours: z.number().positive().default(25),
+      /** Days the user can never work: a fixed shift on one of them is SKIP. */
+      unavailableDays: z.array(z.enum(DAYS)).default([]),
+      /** Days the user is not yet sure about: a fixed shift on one of them is CAUTION. */
+      unconfirmedDays: z.array(z.enum(DAYS)).default([]),
     })
     .refine((p) => p.negotiableUpToHours >= p.maxHoursPerWeek, {
       message: "negotiableUpToHours must be at least maxHoursPerWeek",

@@ -123,6 +123,18 @@ export function rankPostings(postings: Posting[], rules: Rules, profile: Profile
       verdict = "CAUTION";
       flags.push({ severity: "check", rule: "evidence", message: "title only: JD not read" });
     }
+    const f = posting.facts;
+    const payUnknown = f.hourlyPayGbp === undefined && f.annualSalaryGbp === undefined;
+    if (posting.evidence !== "title" && f.search === "part-time" && (f.hoursPerWeek === undefined || payUnknown) && verdict !== "SKIP") {
+      verdict = "SKIP";
+      const missing = [f.hoursPerWeek === undefined && "hours", payUnknown && "pay"].filter(Boolean).join(" and ");
+      const days = rules.partTime.unavailableDays.map((d) => `, no ${d}`).join("");
+      flags.push({
+        severity: "skip",
+        rule: "jd-unclear",
+        message: `The JD does not state ${missing}: review when the JD is clear (<=${rules.partTime.maxHoursPerWeek} h${days}, finishes before midnight).`,
+      });
+    }
     if (verdict === "SKIP") {
       skipped.push({ posting, reasons: flags.filter((f) => f.severity === "skip") });
       continue;

@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.1.** Fifteen tools, 282 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.2.** Fifteen tools, 282 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -181,9 +181,13 @@ Every field has a default and unknown keys are rejected, so a typo is reported i
 | No relocation support and not within commuting range | warning |
 | Part-time hours over your limit but within the negotiable range | "worth negotiating" |
 | Part-time hours above the negotiable range | skip |
+| Part-time: zero-hours, shifts ending after midnight, heavy training or certificates (such as enhanced DBS), self-employed or commission-only, senior or "experience required" | skip when the posting says so; unknown never blocks |
+| Part-time: fixed shifts on a day in `partTime.unavailableDays` / `partTime.unconfirmedDays` | skip / warning |
 | Commute over your limit (separate limits for hybrid and on-site) | warning, or skip via `commute.overLimit`; a short commute is a bonus |
-| Pay below the UK minimum wage | skip for part-time, warning for placements and internships |
+| Pay below the floor: the legal minimum for your age band on that date (21+ from `turns21On`), raised to `minHourlyWageGbp` if that is higher | skip for part-time, warning for placements and internships |
 | Fixed weekday daytime shifts | warning |
+
+In `rank_postings`, a part-time posting whose JD was read (`evidence: "jd"`) but states no hours or no pay is skipped with "review when the JD is clear"; a title-only one stays `CAUTION`.
 
 Minimum-wage rates are a table in `src/rules/wage.ts`, taken from [gov.uk](https://www.gov.uk/national-minimum-wage-rates) on 2026-11-09. They change every 1 April, so the table needs checking each spring.
 
@@ -301,6 +305,10 @@ The two writers run on Sonnet, because they use the most tokens and `build_cv` a
 
 Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round, in which each such line is deleted or put back into its source's own words; style points are shown to you as suggestions.
 
+**Who writes the Sheet.** `/apply` and `/find` never write it. `/apply` ends with a ready-made tracker row; the JOB SEARCH chat records "Applied" once you say you applied and the confirmation email arrives. The `add_application` tool stays (tested) but no command calls it.
+
+`/apply` also takes an optional screen block after the link (`Screen:`, `Site:`, `Must show:`, `Suggested projects:`, `Avoid:`). These are hints for the writers and for Indeed or not; no fact comes from them, every line still cites the profile, and a hint that conflicts with the profile is named and ignored.
+
 Agents never copy a posting or a document to each other. Every accepted `build_cv` or `build_letter` call (dry run too) saves the document in a temp-folder store and returns a `docId` made from its content; agents pass ids and read with `get_document` and `get_posting`. Before writing files, `/apply` checks that the copy it sends gives the same `docId` as the one you saw.
 
 The reviewer is separate because a writer tends to agree with its own wording. It sees the posting and the document, not the writer's reasons, and it cannot build or change anything.
@@ -381,6 +389,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.7.8** (done): the CV in the General CV layout with a title line and fixed section order, one honest gap sentence allowed in a cover letter, and the document store safe when two builds save the same document at once.
 - **v0.9.0** (done): `/find` and `list_triage`: the Triage tab read by header, duplicates set apart, job pages read for the top 10 only, and a title-only posting never ranked OK.
 - **v0.9.1** (done): a page that says the job expired or is not accepting applications makes it `CLOSED`, never ranked; /find reads past rows with no link until 5 jobs are confirmed open; tracking links retried in their plain form; hours and alert brackets ignored in duplicate checks.
+- **v0.9.2** (done): the rules match the Job Search Hub: pay floor = max(personal minimum, legal minimum by age on the date), part-time hard blockers, a read part-time JD with no hours or pay is skipped; /apply no longer writes the Sheet and takes screen notes as hints.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

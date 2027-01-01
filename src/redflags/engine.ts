@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
-import type { Rules } from "../rules/schema.ts";
-import { wageFloor } from "../rules/wage.ts";
+import { DAYS, type Rules } from "../rules/schema.ts";
+import { payFloor } from "../rules/wage.ts";
 
 const tri = z.enum(["yes", "no", "unknown"]).default("unknown");
 
@@ -56,6 +56,19 @@ export const factsSchema = z.object({
     .boolean()
     .optional()
     .describe("True if the posting says fixed weekday daytime shifts, which may clash with classes"),
+  zeroHours: tri.describe("Part-time: whether the contract is zero-hours. unknown unless stated"),
+  shiftEndsAfterMidnight: tri.describe("Part-time: whether any shift ends after midnight. unknown unless stated"),
+  heavyTrainingOrCertificates: tri.describe(
+    "Part-time: whether the job needs heavy training or a certificate before starting (e.g. enhanced DBS, SIA licence). unknown unless stated"
+  ),
+  selfEmployedOrCommissionOnly: tri.describe("Part-time: whether the work is self-employed or paid by commission only. unknown unless stated"),
+  seniorOrExperienceRequired: tri.describe(
+    "Part-time: whether it is a senior, supervisor or team-leader role, or says previous experience is required. unknown unless stated"
+  ),
+  fixedShiftDays: z
+    .array(z.enum(DAYS))
+    .optional()
+    .describe("Part-time: days the posting fixes shifts on, only if stated (e.g. a Fri-Sun rota). Leave out for flexible or unstated days"),
 });
 
 export type Facts = z.output<typeof factsSchema>;
@@ -188,6 +201,23 @@ export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation 
     }
   }
 
+  // 6b. Part-time hard blockers. Unknown never blocks.
+  if (partTime) {
+    const blockers: [string, string, string][] = [
+      [facts.zeroHours, "zero-hours", "Zero-hours contract."],
+      [facts.shiftEndsAfterMidnight, "late-shift", "Shifts end after midnight."],
+      [facts.heavyTrainingOrCertificates, "training", "Needs heavy training or a certificate (such as enhanced DBS) before starting."],
+      [facts.selfEmployedOrCommissionOnly, "self-employed", "Self-employed or commission-only work."],
+      [facts.seniorOrExperienceRequired, "seniority", "A senior, supervisor or team-leader role, or previous experience required."],
+    ];
+    for (const [value, rule, message] of blockers) if (value === "yes") add("skip", rule, message);
+    const days = facts.fixedShiftDays ?? [];
+    const never = days.filter((d) => rules.partTime.unavailableDays.includes(d));
+    const unsure = days.filter((d) => rules.partTime.unconfirmedDays.includes(d) && !never.includes(d));
+    if (never.length > 0) add("skip", "shift-days", `Fixed shifts on ${never.join(", ")}, a day you are not free.`);
+    if (unsure.length > 0) add("warn", "shift-days", `Fixed shifts on ${unsure.join(", ")}: your availability that day is not confirmed yet.`);
+  }
+
   // 7. Commute
   const limit = commuteLimit(facts, rules);
   if (placement && facts.workMode === "unknown") {
@@ -232,13 +262,10 @@ export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation 
     hourly = facts.annualSalaryGbp / 52 / hours;
     if (facts.hoursPerWeek === undefined) assumption = ` (assuming ${ASSUMED_FULL_TIME_HOURS}h/week)`;
   }
-  const floor =
-    rules.minHourlyWageGbp !== undefined
-      ? { rate: rules.minHourlyWageGbp, label: "the minimum set in your rules file" }
-      : wageFloor(rules.ageBand, facts.startDate ?? today);
+  const floor = payFloor(rules, facts.startDate ?? today);
 
   if (hourly === undefined) {
-    add("check", "pay", `Pay is not stated. The legal minimum is ${gbp(floor.rate)}/hour (${floor.label}).`);
+    add("check", "pay", `Pay is not stated. The floor is ${gbp(floor.rate)}/hour (${floor.label}).`);
   } else if (hourly < floor.rate) {
     const base = `About ${gbp(hourly)}/hour${assumption} is below ${gbp(floor.rate)}/hour (${floor.label}).`;
     if (partTime) {

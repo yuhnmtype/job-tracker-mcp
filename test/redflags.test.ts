@@ -237,7 +237,7 @@ describe("check_red_flags: pay", () => {
     assert.equal(verdictOf(await run({ ...cleanPartTime, hourlyPayGbp: 11 }, { ageBand: "18-20" })), "OK");
   });
 
-  it("lets the rules file override the minimum", async () => {
+  it("a personal minimum above the legal one raises the floor", async () => {
     assert.equal(verdictOf(await run({ ...cleanPartTime, hourlyPayGbp: 11.9 }, { minHourlyWageGbp: 12 })), "SKIP");
   });
 
@@ -270,5 +270,69 @@ describe("check_red_flags: classes", () => {
     const text = await run({ ...cleanPartTime, fixedWeekdayDaytimeShifts: true });
     assert.equal(verdictOf(text), "CAUTION");
     assert.match(text, /\[class-clash\]/);
+  });
+});
+
+describe("check_red_flags: pay floor from the Hub (personal £11.00, 18-20 until a July 2027 birthday)", () => {
+  const huy: RulesInput = { ageBand: "18-20", turns21On: "2027-07-01", minHourlyWageGbp: 11 };
+  const at = (pay: number, startDate: string) => run({ ...cleanPartTime, hourlyPayGbp: pay, startDate }, huy);
+
+  it("skips £10.90 on 30 Dec 2026: above the £10.85 legal minimum, below the £11.00 personal one", async () => {
+    const text = await at(10.9, "2026-12-30");
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /below £11\.00\/hour \(your personal minimum; legal £10\.85/);
+  });
+  it("skips £11.10 on 1 May 2027: below the £11.27 legal minimum for 18-20", async () => {
+    const text = await at(11.1, "2027-05-01");
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /below £11\.27\/hour \(UK minimum wage for 18-20/);
+  });
+  it("skips £12.80 on 20 Jul 2027: the 21+ rate of £13.21 applies from turns21On", async () => {
+    const text = await at(12.8, "2027-07-20");
+    assert.equal(verdictOf(text), "SKIP");
+    assert.match(text, /below £13\.21\/hour \(UK minimum wage for 21\+/);
+  });
+  it("accepts £13.30 on 20 Jul 2027", async () => {
+    assert.equal(verdictOf(await at(13.3, "2027-07-20")), "OK");
+  });
+});
+
+describe("check_red_flags: part-time hard blockers from the Hub", () => {
+  const blockers = {
+    zeroHours: "zero-hours",
+    shiftEndsAfterMidnight: "late-shift",
+    heavyTrainingOrCertificates: "training",
+    selfEmployedOrCommissionOnly: "self-employed",
+    seniorOrExperienceRequired: "seniority",
+  } as const;
+
+  it("skips on each blocker stated yes, with its reason, and never on unknown or no", async () => {
+    for (const [fact, rule] of Object.entries(blockers)) {
+      const text = await run({ ...cleanPartTime, [fact]: "yes" });
+      assert.equal(verdictOf(text), "SKIP", fact);
+      assert.match(text, new RegExp(`\\[${rule}\\]`), fact);
+      assert.equal(verdictOf(await run({ ...cleanPartTime, [fact]: "unknown" })), "OK", fact);
+      assert.equal(verdictOf(await run({ ...cleanPartTime, [fact]: "no" })), "OK", fact);
+    }
+  });
+
+  it("leaves a placement posting alone", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPlacement, zeroHours: "yes", seniorOrExperienceRequired: "yes" })), "OK");
+  });
+
+  it("skips a fixed shift on an unavailable day and cautions on an unconfirmed one", async () => {
+    const days: RulesInput = { partTime: { unavailableDays: ["Fri"], unconfirmedDays: ["Mon"] } };
+    const fri = await run({ ...cleanPartTime, fixedShiftDays: ["Fri", "Sat", "Sun"] }, days);
+    assert.equal(verdictOf(fri), "SKIP");
+    assert.match(fri, /\[shift-days\] Fixed shifts on Fri, a day you are not free/);
+    const mon = await run({ ...cleanPartTime, fixedShiftDays: ["Mon", "Tue"] }, days);
+    assert.equal(verdictOf(mon), "CAUTION");
+    assert.match(mon, /\[shift-days\] Fixed shifts on Mon: your availability/);
+    assert.equal(verdictOf(await run({ ...cleanPartTime, fixedShiftDays: ["Sat"] }, days)), "OK");
+    assert.equal(verdictOf(await run(cleanPartTime, days)), "OK", "no stated days never blocks");
+  });
+
+  it("skips over 20 h/week when negotiableUpToHours is 20", async () => {
+    assert.equal(verdictOf(await run({ ...cleanPartTime, hoursPerWeek: 21 }, { partTime: { negotiableUpToHours: 20 } })), "SKIP");
   });
 });

@@ -19,8 +19,6 @@ $ARGUMENTS
 4. Show me the ranked table with each score's breakdown, the gaps and the main warnings, then the skipped and closed
    postings with reasons. Do not change the order or the scores. A gap is never a strength.
 5. Offer next steps and wait for my answer:
-   - add a posting to the tracker with `add_application`. It records an application dated today by default, so ask
-     whether I have applied and which status to use, and show a `dryRun` preview first;
-   - write a CV for the top posting, using only facts from `get_profile` and `match_profile`.
+   - run `/apply` on the top posting.
 
-Do not write to the sheet until I say yes.
+Do not write to the Sheet: the JOB SEARCH chat records applications.

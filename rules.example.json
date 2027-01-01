@@ -4,10 +4,14 @@
   "ukResidencyYears": 0,
   "hasUkDrivingLicence": false,
   "shortPlacement": "warn",
-  "ageBand": "21+",
+  "ageBand": "18-20",
+  "turns21On": "2028-03-01",
+  "minHourlyWageGbp": 11,
   "partTime": {
     "maxHoursPerWeek": 20,
-    "negotiableUpToHours": 25
+    "negotiableUpToHours": 20,
+    "unavailableDays": [],
+    "unconfirmedDays": []
   },
   "commute": {
     "hybridMaxMinutes": 60,

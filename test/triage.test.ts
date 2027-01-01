@@ -185,3 +185,27 @@ describe("rank_postings: listing", () => {
     assert.ok(out.text.indexOf("Live") < out.text.indexOf("Gone"));
   });
 });
+
+describe("rank_postings: a read part-time JD without hours or pay", () => {
+  const PT = { search: "part-time", kind: "part-time", hoursPerWeek: 16, hourlyPayGbp: 13, workMode: "onsite", commuteMinutes: 20 } as const;
+  const p = (id: string, evidence: "jd" | "title", over: Record<string, unknown> = {}) => ({
+    id, company: id, role: "Barista", facts: factsSchema.parse({ ...PT, ...over }), requiredKeywords: [], niceKeywords: [], evidence,
+  });
+  const rules = rulesSchema.parse({ partTime: { unavailableDays: ["Fri"] } });
+  const rank = (...ps: ReturnType<typeof p>[]) => rankPostings(ps, rules, parseProfile(SAMPLE_PROFILE), TODAY);
+
+  it("is SKIP with the Hub's review note", () => {
+    const r = rank(p("nohours", "jd", { hoursPerWeek: undefined }), p("nopay", "jd", { hourlyPayGbp: undefined }), p("clear", "jd"));
+    assert.deepEqual(r.ranked.map((x) => x.posting.id), ["clear"]);
+    const why = Object.fromEntries(r.skipped.map((s) => [s.posting.id, s.reasons.map((f) => f.message)]));
+    assert.deepEqual(why.nohours, ["The JD does not state hours: review when the JD is clear (<=20 h, no Fri, finishes before midnight)."]);
+    assert.match(why.nopay![0]!, /does not state pay: review when/);
+  });
+
+  it("keeps a title-only row at CAUTION, title only", () => {
+    const r = rank(p("t", "title", { hoursPerWeek: undefined, hourlyPayGbp: undefined }));
+    assert.equal(r.ranked[0]!.verdict, "CAUTION");
+    assert.deepEqual(r.ranked[0]!.flags.filter((f) => f.severity === "skip"), []);
+    assert.ok(r.ranked[0]!.flags.some((f) => f.message === "title only: JD not read"));
+  });
+});

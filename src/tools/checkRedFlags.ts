@@ -15,7 +15,7 @@ export function registerCheckRedFlags(server: McpServer, deps: Deps): void {
     "check_red_flags",
     {
       description:
-        "Read-only. Check ONE job posting against the user's personal rules (visa, UK residency, driving licence, role type, part-time hours, commute, pay versus the UK minimum wage, class clashes) and return SKIP, CAUTION or OK with reasons. Pass only facts the posting actually states: use unknown or leave a field out when it does not say. This tool reads no web pages; it only applies rules to the facts given.",
+        "Read-only. Check ONE job posting against the user's personal rules (visa, UK residency, driving licence, role type, part-time hours and hard blockers such as zero-hours, late shifts, certificates, commission-only, seniority and shift days, commute, pay versus the UK minimum wage, class clashes) and return SKIP, CAUTION or OK with reasons. Pass only facts the posting actually states: use unknown or leave a field out when it does not say. This tool reads no web pages; it only applies rules to the facts given.",
       inputSchema: factsSchema,
     },
     (input) => guard(() => runCheckRedFlags(deps, input))

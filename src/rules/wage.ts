@@ -23,3 +23,16 @@ export function wageFloor(ageBand: AgeBand, onDate: string): WageFloor {
   const row = RATE_TABLE.find((r) => onDate >= r.from) ?? RATE_TABLE[RATE_TABLE.length - 1]!;
   return { rate: row.rates[ageBand], label: `UK minimum wage for ${ageBand} from ${row.from}` };
 }
+
+/**
+ * The pay floor on a date: the legal minimum for the band that applies then (21+ from turns21On, if set),
+ * raised to the personal minimum when that is higher. The personal minimum never lowers the legal one.
+ */
+export function payFloor(rules: Rules, onDate: string): WageFloor {
+  const band = rules.turns21On !== undefined && onDate >= rules.turns21On ? "21+" : rules.ageBand;
+  const legal = wageFloor(band, onDate);
+  if (rules.minHourlyWageGbp !== undefined && rules.minHourlyWageGbp > legal.rate) {
+    return { rate: rules.minHourlyWageGbp, label: `your personal minimum; legal £${legal.rate.toFixed(2)}, ${legal.label}` };
+  }
+  return legal;
+}

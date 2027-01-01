@@ -1,11 +1,23 @@
 ---
 description: Turn one job posting into a checked, tailored CV and a cover letter or Indeed message
-argument-hint: [posting link, pasted text or screenshot]
+argument-hint: [posting link, pasted text or screenshot] [optional Screen: block]
 ---
 
 Prepare an application for this job posting:
 
 $ARGUMENTS
+
+**Screen notes are hints, not facts.** After the link there may be a block from the JOB SEARCH chat with any of these lines:
+`Screen:` (its verdict and reasons), `Site:` (Indeed or the company site), `Must show:`, `Suggested projects:` (with why),
+`Avoid:`. Use them as hints only:
+- `Site:` settles Indeed or not (step 6), unless the link says otherwise; then follow the link and say so.
+- `Must show:` and `Avoid:` set what the CV and letter put first or leave out. Pass them to the writers as my requests.
+- `Suggested projects:` go to the writers as projects to weigh, with the reason given. The writer still picks items by what
+  the profile says they did.
+- `Screen:` is the chat's verdict. Still run `check_red_flags` yourself and show both if they differ.
+No fact comes from the block: every line of the CV and letter still cites the profile, and the reviewer checks as usual. If a
+hint conflicts with the profile or its Never-claim list (a project that does not show a suggested skill, a claim the profile
+does not make), say so in one line and follow the profile.
 
 **Pass ids, never copies.** Agents get the `postingId` and `docId`s and read the posting and documents themselves
 (`get_posting`, `get_document`). Never paste a posting, a document or a tool's text into an agent's prompt: copies were
@@ -62,5 +74,7 @@ damaged before. The only text you pass on is a reviewer's numbered points and my
    the one I saw: if it differs, the copy changed, so stop and tell me. Only then call it again without `dryRun` (for an
    Indeed application add `maxPages: 2` to `build_cv`, or keep 1 if I asked for one page), and show me the paths. An Indeed message has no file. If I ask for a change, send it to the writer of that
    document and have the result reviewed again.
-10. **Offer the tracker.** Ask whether I have applied and which status to use, then show an `add_application` preview with
-    `dryRun: true`. Never write to the sheet until I say yes to that preview.
+10. **Hand over the tracker row.** Do not write the Sheet and do not call `add_application`: "Applied" is recorded only by
+    the JOB SEARCH chat, once I say I applied and the confirmation email is in Gmail. End with a ready-made row:
+    company, role, link, today's date, and the documents (file paths, or "Indeed message"). Then the line:
+    "The JOB SEARCH chat records this once the confirmation email arrives."
