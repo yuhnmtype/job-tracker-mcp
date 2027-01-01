@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.3.** Fifteen tools and a CLI, 301 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.4.** Fifteen tools and a CLI, 305 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -255,11 +255,13 @@ The CV is **refused**, and no file is written, when:
 - a text uses one of the posting's `jobKeywords` that has no evidence in the profile;
 - the short title under the name ("Data / AI Placement Student") uses a word that is not in your Target, Education or Work authorisation lines. The degree after it is copied from your first Education item.
 
-The layout follows a one-page "General CV": name, title and contact line centred at the top (email, phone, location, LinkedIn, GitHub), then Profile (the headline), Skills, Experience, Projects, and Education and certifications, each under a bold heading with a thin rule; 10.5 pt Helvetica on 13.6 pt lines, 17 mm side margins. The sections and their order are fixed by the layout (a "Certifications" section joins Education; other sections go last); Claude chooses the items and bullets inside each.
+The layout follows a one-page "General CV": name, title and contact line centred at the top (email, phone, location, LinkedIn, GitHub), then Profile (the headline), Skills, Experience, Projects, and Education and certifications, each under a bold heading with a thin rule; 10.5 pt Liberation Sans on 13.6 pt lines, 17 mm side margins. The sections and their order are fixed by the layout (a "Certifications" section joins Education; other sections go last); Claude chooses the items and bullets inside each.
 
 It is built **with a warning** when its PDF is over two A4 pages or its last page holds fewer than about 10 lines, a source is used by two bullets, or an item has no bullets. The PDF is rendered on a dry run too, so the page count in the report is the real one (Word may break pages slightly differently). With `maxPages` (1 or 2) a longer CV is refused instead.
 
 A part-time CV may add an **availability line** (`availability`: text and sources), shown as "Availability: ..." under the contact line. It cites a profile line, usually under Target, and is checked like any other line, so "25 hours" is refused when the line says 20. An item may have as many bullets as the profile backs (3-4 for a part-time job is fine). Each PDF records what built it in its Creator field ("job-tracker MCP v0.9.3" or "job-tracker CLI v0.9.3").
+
+**PDF fonts and size.** The PDF embeds a subset of Liberation Sans Regular and Bold (SIL Open Font License 1.1, files and licence in `assets/fonts/`), which has Helvetica's and Arial's widths, so lines break where the built-in Helvetica broke them. Embedding gives the PDF a ToUnicode map, so application tracking systems extract the text as written, Vietnamese and other accented letters included. Some upload portals refuse very small files, so `build_cv` and `build_letter` refuse a PDF under 8 KB (`MIN_PDF_BYTES`); a CV is normally about 20 KB. Nothing is padded to reach the size.
 
 Files go to `JOB_TRACKER_OUTPUT`, or a `cv` folder next to your profile file, as `<date>-<company>/<Name>_CV_<Company>.docx` (and `.pdf`, `.txt`). An existing CV is never overwritten; the next one gets `-2`. The layout is A4, one column, with no tables, photo or date of birth.
 
@@ -382,7 +384,7 @@ test/                   one test file per module, synthetic fixtures only
 - `check_red_flags` is only as good as the facts it is given; it cannot look up a commute time.
 - The placement-pay note reflects the gov.uk rule that a required course placement of up to one year is exempt from the minimum wage. It is a prompt to check, not legal advice.
 - `match_profile` is keyword matching, not understanding, and the profile is only as honest as you make it.
-- The PDF uses a built-in font, so letters outside Western European alphabets lose their accents there (you get a warning). The `.docx` and `.txt` keep them.
+- The PDF font covers Latin (Vietnamese included), Greek and Cyrillic. Other characters, such as CJK or emoji, are simplified in the PDF (you get a warning); the `.docx` and `.txt` keep them.
 - The server runs locally over stdio. Cloud scheduled tasks cannot use a server registered with `claude mcp add`.
 
 ## Roadmap
@@ -410,6 +412,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.9.1** (done): a page that says the job expired or is not accepting applications makes it `CLOSED`, never ranked; /find reads past rows with no link until 5 jobs are confirmed open; tracking links retried in their plain form; hours and alert brackets ignored in duplicate checks.
 - **v0.9.2** (done): the rules match the Job Search Hub: pay floor = max(personal minimum, legal minimum by age on the date), part-time hard blockers, a read part-time JD with no hours or pay is skipped; /apply no longer writes the Sheet and takes screen notes as hints.
 - **v0.9.3** (done): `dist/cli.mjs`, a one-file CLI for `build_cv` and `build_letter` so the JOB SEARCH chat builds part-time CVs with the same code; an availability line; the PDF records what built it.
+- **v0.9.4** (done): the PDF embeds Liberation Sans (same line breaks as before, real text extraction), so it is about 20 KB; `build_cv` and `build_letter` refuse a PDF under 8 KB, with no padding.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

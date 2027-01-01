@@ -3,7 +3,7 @@ import * as z from "zod/v4";
 import { letterSchema, letterWords, resolveLetter, validateLetter } from "../cv/letter.ts";
 import { writeCvFiles } from "../cv/output.ts";
 import { renderLetterDocx } from "../cv/render/docx.ts";
-import { renderLetterPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
+import { pdfTooSmall, renderLetterPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderLetterBody, renderLetterTxt } from "../cv/render/txt.ts";
 import { decodeDeep, saveDoc } from "../cv/store.ts";
 import { jobKeywordsInput } from "./buildCv.ts";
@@ -49,6 +49,8 @@ export async function runBuildLetter(deps: BuildDeps, raw: z.input<typeof buildL
     const message = `The PDF has ${pdf.pages} A4 pages; the limit is 1. Use fewer or shorter paragraphs.`;
     return refusal("Letter", [{ where: "length", message }], [], source);
   }
+  const small = pdfTooSmall(pdf);
+  if (small) return refusal("Letter", [small], [], source);
   report.unshift(`PDF pages: ${pdf.pages}.`);
   report.unshift(`docId: ${await saveDoc(deps.docDir(), { kind: "cover-letter", document: { letter: doc, employerFacts }, text: txt, pages: pdf.pages, report: report.join("\n") })} (get_document reads it back)`);
   if (dryRun) {

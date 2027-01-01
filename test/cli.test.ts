@@ -132,6 +132,8 @@ describe("CLI", () => {
     assert.equal(files.length, 3, files.join(", "));
     const pdf = await readFile(join(out, files.find((f) => f.endsWith(".pdf"))!));
     assert.ok(pdf.includes(`job-tracker CLI v${VERSION}`), "Creator field");
+    assert.ok(pdf.length >= 8192, `${pdf.length} bytes`);
+    assert.ok(pdf.includes("/FontFile2"), "fonts embedded");
   });
 
   it("runs from dist/cli.mjs alone, in a folder with no node_modules, and prints what build_cv prints", async () => {

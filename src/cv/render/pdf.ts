@@ -1,24 +1,33 @@
+import { create } from "fontkit";
 import PDFDocument from "pdfkit";
-// @ts-expect-error: @types/pdfkit 0.17 does not describe pdfkit 0.21's font modules or registerStdFonts.
-import Helvetica from "pdfkit/standard-fonts/Helvetica";
-// @ts-expect-error: as above.
-import HelveticaBold from "pdfkit/standard-fonts/HelveticaBold";
-import * as pdfkit from "pdfkit";
 import { toAscii } from "../../profile/parse.ts";
 import type { ResolvedLetter } from "../letter.ts";
 import type { ResolvedCv } from "../resolve.ts";
+import type { Issue } from "../validate.ts";
+import { BOLD, REGULAR } from "./fonts.ts";
 
-/** The characters the built-in PDF fonts can show (Windows-1252: Western European letters and common punctuation). */
-const SUPPORTED = new Set(new TextDecoder("windows-1252").decode(Uint8Array.from({ length: 224 }, (_, i) => i + 32)));
+/** The PDF is set in two embedded fonts: "Body" (Liberation Sans Regular) and "Bold". */
+type FontName = "Body" | "Bold";
+const FACES = [create(REGULAR), create(BOLD)];
+/** Whether both faces have the character, so it shows as written whichever of them a line uses. */
+const shown = (c: string): boolean => FACES.every((f) => f.hasGlyphForCodePoint(c.codePointAt(0)!));
 
-/** Characters the PDF cannot show as written. They lose their accent ("ậ" -> "a") or become "?". */
-export const unsupportedInPdf = (text: string): string[] => [...new Set(text)].filter((c) => c !== "\n" && !SUPPORTED.has(c));
+/** Characters the PDF cannot show as written (emoji, CJK...). They lose their accent or become "?". */
+export const unsupportedInPdf = (text: string): string[] => [...new Set(text)].filter((c) => c !== "\n" && !shown(c));
 
-// shortcut: no embedded font, so letters outside Windows-1252 are simplified; embed a licensed .ttf if a CV needs them.
-const pdfText = (text: string): string => [...text].map((c) => (SUPPORTED.has(c) ? c : toAscii(c) || "?")).join("");
+const pdfText = (text: string): string => [...text].map((c) => (shown(c) ? c : toAscii(c) || "?")).join("");
 
-// The two fonts the CV and letter use, registered from modules so a one-file bundle (dist/cli.mjs) needs no font files.
-(pdfkit as unknown as { registerStdFonts: (...fonts: unknown[]) => void }).registerStdFonts(Helvetica, HelveticaBold);
+/** Some upload portals refuse very small files ("it may be too small"), so a CV or letter PDF must be at least this big. */
+export const MIN_PDF_BYTES = 8192;
+
+/** The refusal for a PDF under MIN_PDF_BYTES. The size comes from the embedded fonts; nothing is ever padded to reach it. */
+export const pdfTooSmall = (pdf: Pick<Pdf, "data">): Issue | null =>
+  pdf.data.length >= MIN_PDF_BYTES
+    ? null
+    : {
+        where: "pdf",
+        message: `The PDF is ${pdf.data.length} bytes, under ${MIN_PDF_BYTES}: upload portals may refuse it as too small. The fonts were not embedded; this is a fault in the renderer, not in the text. Do not pad the document.`,
+      };
 
 const MARGIN = 50;
 
@@ -41,7 +50,9 @@ function open(
   margins = { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN },
   lineHeight?: number
 ): { doc: PDFKit.PDFDocument; finish: () => Promise<Pdf> } {
-  const doc = new PDFDocument({ size: "A4", margins, lang: "en-GB", info: { Title: title, Author: author, ...(generator ? { Creator: generator } : {}) } });
+  // font: null stops pdfkit loading its built-in Helvetica as the starting font; the embedded fonts are set just below.
+  const doc = new PDFDocument({ size: "A4", margins, lang: "en-GB", font: null as unknown as string, info: { Title: title, Author: author, ...(generator ? { Creator: generator } : {}) } });
+  doc.registerFont("Body", REGULAR).registerFont("Bold", BOLD).font("Body");
   let pages = 1; // the first page exists before anyone can listen
   doc.on("pageAdded", () => pages++);
   const done = new Promise<Omit<Pdf, "lastPageLines">>((resolve, reject) => {
@@ -51,8 +62,8 @@ function open(
     doc.on("error", reject);
   });
   const finish = async (): Promise<Pdf> => {
-    // Measured below the last word written, in body-text lines (10.5 pt Helvetica with its gap, unless given).
-    const lastPageLines = Math.ceil((doc.y - margins.top) / (lineHeight ?? doc.font("Helvetica").fontSize(10.5).currentLineHeight(true)));
+    // Measured below the last word written, in body-text lines (10.5 pt body text with its gap, unless given).
+    const lastPageLines = Math.ceil((doc.y - margins.top) / (lineHeight ?? doc.font("Body").fontSize(10.5).currentLineHeight(true)));
     doc.end();
     return { ...(await done), lastPageLines };
   };
@@ -62,8 +73,8 @@ function open(
 /** The same page and fonts as the CV. */
 export function renderLetterPdf(l: ResolvedLetter, generator?: string): Promise<Pdf> {
   const { doc, finish } = open(`${l.name} cover letter`, l.name, generator);
-  doc.font("Helvetica-Bold").fontSize(18).text(pdfText(l.name));
-  doc.font("Helvetica").fontSize(10.5);
+  doc.font("Bold").fontSize(18).text(pdfText(l.name));
+  doc.font("Body").fontSize(10.5);
   if (l.contact) doc.text(pdfText(l.contact));
   doc.moveDown(1.5);
   for (const text of [l.greeting, ...l.paragraphs, l.signOff]) doc.text(pdfText(text)).moveDown(0.8);
@@ -71,28 +82,28 @@ export function renderLetterPdf(l: ResolvedLetter, generator?: string): Promise<
   return finish();
 }
 
-/** PDF in the General CV's layout: A4, one column, built-in Helvetica, real text. */
+/** PDF in the General CV's layout: A4, one column, embedded Liberation Sans (Helvetica metrics), real text. */
 export function renderPdf(cv: ResolvedCv, generator?: string): Promise<Pdf> {
   const { doc, finish } = open(`${cv.name} CV`, cv.name, generator, CV, LEADING);
   const width = doc.page.width - CV.left - CV.right;
 
   /** Set the font and return the gap that puts its lines `leading` points apart. */
-  const font = (name: "Helvetica" | "Helvetica-Bold", size: number, leading = LEADING) =>
+  const font = (name: FontName, size: number, leading = LEADING) =>
     leading - doc.font(name).fontSize(size).currentLineHeight(true);
   /** Start a new page when fewer than `height` points are left, so a heading is not stranded at the bottom. */
   const keep = (height: number) => {
     if (doc.y + height > doc.page.height - CV.bottom) doc.addPage();
   };
-  const centred = (text: string, name: "Helvetica" | "Helvetica-Bold", size: number, leading: number) =>
+  const centred = (text: string, name: FontName, size: number, leading: number) =>
     doc.text(pdfText(text), CV.left, doc.y, { width, align: "center", lineGap: font(name, size, leading) });
   /** "Bold part" then " | regular part" on one line, as the item and Skills lines are written. */
   const boldThen = (head: string, rest: string, x: number, w: number) => {
-    const lineGap = font("Helvetica-Bold", 10.5);
+    const lineGap = font("Bold", 10.5);
     doc.text(pdfText(head), x, doc.y, { width: w, lineGap, continued: rest !== "" });
-    if (rest) doc.font("Helvetica").text(pdfText(rest), { lineGap });
+    if (rest) doc.font("Body").text(pdfText(rest), { lineGap });
   };
   const bullet = (text: string, label = false) => {
-    const lineGap = font("Helvetica", 10.5);
+    const lineGap = font("Body", 10.5);
     keep(LEADING);
     const y = doc.y;
     doc.fontSize(10).text("•", CV.left + 1, y, { lineBreak: false }).fontSize(10.5);
@@ -105,19 +116,19 @@ export function renderPdf(cv: ResolvedCv, generator?: string): Promise<Pdf> {
   const heading = (text: string) => {
     keep(60);
     doc.y += 8;
-    doc.text(pdfText(text), CV.left, doc.y, { width, lineGap: font("Helvetica-Bold", 11.8, 14) });
+    doc.text(pdfText(text), CV.left, doc.y, { width, lineGap: font("Bold", 11.8, 14) });
     const y = doc.y + 1.6;
     doc.save().lineWidth(0.6).strokeColor("#d3d3d3").moveTo(CV.left, y).lineTo(CV.left + width, y).stroke().restore();
     doc.y = y + 3;
   };
 
-  centred(cv.name, "Helvetica-Bold", 18, 22);
-  if (cv.title) centred(cv.title, "Helvetica", 10.5, LEADING);
-  if (cv.contact) centred(cv.contact, "Helvetica", 8.8, LEADING);
-  if (cv.availability) centred(cv.availability, "Helvetica", 8.8, LEADING);
+  centred(cv.name, "Bold", 18, 22);
+  if (cv.title) centred(cv.title, "Body", 10.5, LEADING);
+  if (cv.contact) centred(cv.contact, "Body", 8.8, LEADING);
+  if (cv.availability) centred(cv.availability, "Body", 8.8, LEADING);
   if (cv.headline) {
     heading("Profile");
-    doc.text(pdfText(cv.headline), CV.left, doc.y, { width, lineGap: font("Helvetica", 10.5) });
+    doc.text(pdfText(cv.headline), CV.left, doc.y, { width, lineGap: font("Body", 10.5) });
   }
   for (const s of cv.sections) {
     heading(s.heading);

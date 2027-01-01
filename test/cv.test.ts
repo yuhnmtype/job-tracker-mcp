@@ -438,9 +438,12 @@ describe("build_cv", () => {
   });
 
   it("warns about letters the PDF font lacks, and still builds", async () => {
-    const out = await run("font", { cv: GOOD, formats: ["pdf"] }, PROFILE.replace("Sam Example (Example Sam)", "Nhật Example"));
+    // The embedded font has Vietnamese letters, so "ậ" is shown as written; a CJK character it lacks is simplified.
+    const profile = PROFILE.replace("Sam Example (Example Sam)", "Nhật Example").replace("Anytown, UK", "Anytown 李, UK");
+    const out = await run("font", { cv: GOOD, formats: ["pdf"] }, profile);
     assert.equal(out.ok, true);
-    assert.match(out.text, /PDF font cannot show ậ;/);
+    assert.match(out.text, /PDF font cannot show 李;/);
+    assert.doesNotMatch(out.text, /cannot show[^\n]*ậ/);
     assert.match(out.text, /Nhat_Example_CV/);
   });
 

@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { CV_FORMATS, writeCvFiles } from "../cv/output.ts";
 import { renderDocx } from "../cv/render/docx.ts";
-import { renderPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
+import { pdfTooSmall, renderPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderTxt } from "../cv/render/txt.ts";
 import { countWords, resolveCv } from "../cv/resolve.ts";
 import { cvSchema } from "../cv/schema.ts";
@@ -61,6 +61,8 @@ export async function runBuildCv(deps: BuildDeps, raw: z.input<typeof buildCvInp
   if (odd.length > 0) warnings.push({ where: "pdf", message: `The PDF font cannot show ${odd.join(" ")}; they are simplified there.` });
 
   const pdf = await renderPdf(cv, deps.generator);
+  const small = formats.includes("pdf") ? pdfTooSmall(pdf) : null;
+  if (small) return refusal("CV", [small], warnings, source);
   if (pdf.pages > (input.maxPages ?? 2)) {
     const issue = { where: "length", message: `The PDF has ${pdf.pages} A4 pages; the limit is ${input.maxPages ?? 2}. Shorten or drop the least relevant lines.` };
     if (input.maxPages !== undefined) return refusal("CV", [issue], warnings, source);

@@ -21,6 +21,31 @@ const inlineTrie = {
 };
 
 const OUT = "dist/cli.mjs";
+/**
+ * src/cv/render/fonts.ts reads the two Liberation Sans .ttf files from assets/fonts at run time. In the bundle the same
+ * module imports them instead, so esbuild's binary loader carries their bytes inside dist/cli.mjs.
+ */
+const inlineFonts = {
+  name: "inline-fonts",
+  setup(b) {
+    b.onLoad({ filter: /src[\\/]cv[\\/]render[\\/]fonts\.ts$/ }, (args) => ({
+      contents: [
+        'import regular from "../../../assets/fonts/LiberationSans-Regular.ttf";',
+        'import bold from "../../../assets/fonts/LiberationSans-Bold.ttf";',
+        "export const REGULAR = Buffer.from(regular);",
+        "export const BOLD = Buffer.from(bold);",
+      ].join("\n"),
+      resolveDir: dirname(args.path),
+      loader: "ts",
+    }));
+  },
+};
+
+const FONT_NOTICE =
+  "// Contains Liberation Sans Regular and Bold 2.1.5: Digitized data copyright (c) 2010 Google Corporation, with Reserved Font\n" +
+  "// Arimo, Tinos and Cousine; copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation. Licensed under the SIL\n" +
+  "// Open Font License 1.1: https://openfontlicense.org (full text in assets/fonts/LICENSE of the repository).\n";
+
 const result = await build({
   entryPoints: ["src/cli.ts"],
   bundle: true,
@@ -31,9 +56,10 @@ const result = await build({
   outfile: OUT,
   legalComments: "none",
   logLevel: "warning",
-  plugins: [inlineTrie],
+  plugins: [inlineTrie, inlineFonts],
+  loader: { ".ttf": "binary" },
   // Some bundled packages are CommonJS and call require() for Node built-ins; ESM has no require, so make one.
-  banner: { js: 'import { createRequire as __jtCreateRequire } from "node:module"; const require = __jtCreateRequire(import.meta.url);' },
+  banner: { js: FONT_NOTICE + 'import { createRequire as __jtCreateRequire } from "node:module"; const require = __jtCreateRequire(import.meta.url);' },
 });
 const fresh = result.outputFiles[0].text;
 
