@@ -177,3 +177,35 @@ describe("match_profile", () => {
     assert.match(out.text, /run get_profile to see all/);
   });
 });
+
+describe("match_profile: vendor and product aliases", () => {
+  const PROFILE = [
+    "## Projects",
+    "### Job Tracker | Personal project | Jan 2026",
+    "- Built with Claude Code and checked with unit tests",
+    "- Tests run on GitHub Actions on every push",
+    "## Skills",
+    "- Python, SQL",
+  ].join("\n");
+
+  it("counts a vendor or practice named by the posting through the product the profile names, and says so", async () => {
+    const out = await match({ keywords: ["Anthropic", "CI/CD", "Python"] }, PROFILE);
+    assert.match(out.text, /Evidence found for 3 of 3\./);
+    assert.match(out.text, /"via alias": the profile names the product/);
+    assert.match(out.text, /covers: Anthropic \(via alias: Claude Code\), CI\/CD \(via alias: GitHub Actions\) \(2\)/);
+    assert.match(out.text, /Built with Claude Code and checked with unit tests .*<- Anthropic \(via alias: Claude Code\)/);
+  });
+
+  it("does not count an unrelated vendor or tool, and never reads an alias backwards", async () => {
+    const out = await match({ keywords: ["Cursor", "OpenAI", "Copilot"] }, PROFILE);
+    assert.match(out.text, /No evidence in the profile for: Cursor, OpenAI, Copilot/);
+    const vendorOnly = "## Projects\n### Demo | Personal | 2026\n- Used the Anthropic API for summaries\n";
+    const back = await match({ keywords: ["Claude Code"] }, vendorOnly);
+    assert.match(back.text, /No evidence in the profile for: Claude Code/);
+  });
+
+  it("shows no alias note when every keyword is stated directly", async () => {
+    const out = await match({ keywords: ["Claude Code", "GitHub Actions"] }, PROFILE);
+    assert.doesNotMatch(out.text, /via alias/);
+  });
+});

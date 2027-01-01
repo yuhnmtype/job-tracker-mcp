@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { matchProfile } from "../profile/match.ts";
+import { matchProfile, showKeyword } from "../profile/match.ts";
 import { renderBullet, neverClaimLines, renderWarnings } from "../profile/render.ts";
 import { guard, type Deps, type Outcome } from "./shared.ts";
 
@@ -24,6 +24,9 @@ export async function runMatchProfile(deps: Deps, raw: z.input<typeof matchProfi
   const lines = [
     `Profile match for ${r.keywords.length} keyword(s) (source: ${source})`,
     `Evidence found for ${r.found.length} of ${r.keywords.length}.`,
+    ...(r.items.some((i) => Object.keys(i.via).length > 0) || r.listed.some((l) => Object.keys(l.via).length > 0)
+      ? ["\"via alias\": the profile names the product, not the vendor or practice the posting names. Name the product in a CV."]
+      : []),
   ];
 
   if (r.gaps.length > 0) {
@@ -47,21 +50,21 @@ export async function runMatchProfile(deps: Deps, raw: z.input<typeof matchProfi
     lines.push("", "Best-matching items:");
     r.items.forEach((m, i) => {
       const parts = [m.item.title, m.item.org, m.item.dates].filter(Boolean).join(" | ");
-      lines.push(`${i + 1}. [${m.section}] ${parts}`, `   covers: ${m.covers.join(", ")} (${m.covers.length})`);
+      lines.push(`${i + 1}. [${m.section}] ${parts}`, `   covers: ${m.covers.map((k) => showKeyword(k, m.via)).join(", ")} (${m.covers.length})`);
       if (m.headingOnly.length > 0) {
         lines.push(
-          `   heading only (title, organisation, stack or item tags): ${m.headingOnly.join(", ")}`,
+          `   heading only (title, organisation, stack or item tags): ${m.headingOnly.map((k) => showKeyword(k, m.via)).join(", ")}`,
           "   -> True for the item as a whole, but no bullet says what was done with it. Do not attach it to a specific bullet."
         );
       }
       if (m.bullets.length === 0) lines.push("   (no bullet states any of these keywords)");
-      for (const b of m.bullets) lines.push(`   ${renderBullet(b.bullet)}   <- ${b.matched.join(", ")}`);
+      for (const b of m.bullets) lines.push(`   ${renderBullet(b.bullet)}   <- ${b.matched.map((k) => showKeyword(k, b.via)).join(", ")}`);
     });
   }
 
   if (r.listed.length > 0) {
     lines.push("", "Matching lines in lists:");
-    for (const l of r.listed) lines.push(`  - [${l.section}] ${l.text}   <- ${l.matched.join(", ")}`);
+    for (const l of r.listed) lines.push(`  - [${l.section}] ${l.text}   <- ${l.matched.map((k) => showKeyword(k, l.via)).join(", ")}`);
   }
 
   const never = neverClaimLines(profile);

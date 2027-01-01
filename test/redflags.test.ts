@@ -160,21 +160,40 @@ describe("check_red_flags: part-time hours", () => {
 
 describe("check_red_flags: commute", () => {
   const base: Facts = { ...cleanPlacement, workMode: "onsite" };
+  // The limits apply to part-time work; for a placement the commute is a comparison note (see below).
+  const partTime: Facts = { ...cleanPartTime };
 
   it("allows up to an hour when hybrid with up to 3 office days", async () => {
-    assert.equal(verdictOf(await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 3, commuteMinutes: 55 })), "OK");
-    assert.equal(verdictOf(await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 3, commuteMinutes: 70 })), "CAUTION");
+    assert.equal(verdictOf(await run({ ...partTime, workMode: "hybrid", officeDaysPerWeek: 3, commuteMinutes: 55 })), "OK");
+    assert.equal(verdictOf(await run({ ...partTime, workMode: "hybrid", officeDaysPerWeek: 3, commuteMinutes: 70 })), "CAUTION");
   });
 
   it("allows only 30 minutes when on site", async () => {
-    assert.equal(verdictOf(await run({ ...base, commuteMinutes: 40 })), "CAUTION");
-    assert.equal(verdictOf(await run({ ...base, commuteMinutes: 28 })), "OK");
+    assert.equal(verdictOf(await run({ ...partTime, commuteMinutes: 40 })), "CAUTION");
+    assert.equal(verdictOf(await run({ ...partTime, commuteMinutes: 28 })), "OK");
   });
 
   it("treats hybrid with 4 or more office days as on site", async () => {
-    const text = await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 4, commuteMinutes: 40 });
+    const text = await run({ ...partTime, workMode: "hybrid", officeDaysPerWeek: 4, commuteMinutes: 40 });
     assert.equal(verdictOf(text), "CAUTION");
     assert.match(text, /30 min limit/);
+  });
+
+  it("makes a long placement commute a comparison note (likely relocation), never CAUTION or SKIP on its own", async () => {
+    for (const rules of [{}, { commute: { overLimit: "skip" as const } }]) {
+      const text = await run({ ...base, commuteMinutes: 150 }, rules);
+      assert.equal(verdictOf(text), "OK");
+      assert.match(text, /Notes:[\s\S]*\[commute\] Commute of about 150 min is over the 30 min you would do daily \(on site\): likely relocation\./);
+    }
+    const hybrid = await run({ ...base, workMode: "hybrid", officeDaysPerWeek: 2, commuteMinutes: 70 });
+    assert.equal(verdictOf(hybrid), "OK");
+    assert.match(hybrid, /likely relocation/);
+  });
+
+  it("asks for a placement's commute to compare locations, not against a limit", async () => {
+    const text = await run(base);
+    assert.match(text, /\[commute\] Commute is not known \(to compare locations; for a placement, moving is normal\)/);
+    assert.doesNotMatch(text, /limit 30 min/);
   });
 
   it("gives a bonus for a short commute", async () => {
@@ -187,8 +206,8 @@ describe("check_red_flags: commute", () => {
     assert.ok(!text.includes("[commute]"));
   });
 
-  it("can skip instead of warn when configured", async () => {
-    const text = await run({ ...base, commuteMinutes: 90 }, { commute: { overLimit: "skip" } });
+  it("can skip instead of warn when configured (part-time)", async () => {
+    const text = await run({ ...partTime, commuteMinutes: 90 }, { commute: { overLimit: "skip" } });
     assert.equal(verdictOf(text), "SKIP");
   });
 

@@ -8,6 +8,7 @@ import { runBuildCv } from "./tools/buildCv.ts";
 import { runBuildLetter } from "./tools/buildLetter.ts";
 import type { BuildDeps, Outcome } from "./tools/shared.ts";
 import { loadConfig } from "./config.ts";
+import { withNotes } from "./notes.ts";
 import { todayLondon } from "./tracker/dates.ts";
 import { createTracker } from "./tracker/template.ts";
 import { VERSION } from "./version.ts";
@@ -117,21 +118,16 @@ export async function runCli(argv: string[], io: Io, today: () => string = today
     ...(v["dry-run"] ? { dryRun: true } : {}),
   };
 
-  let outcome: Outcome;
-  try {
+  // withNotes: the same text the MCP tools return for a thrown error or a profile read from its cache (see guard).
+  const outcome: Outcome = await withNotes(() => {
     if (command === "build-cv") {
       const input = "cv" in json ? json : { cv: json };
       const maxPages = v["max-pages"] === undefined ? {} : { maxPages: Number(v["max-pages"]) };
-      outcome = await runBuildCv(deps, { ...input, ...flags, ...maxPages } as Parameters<typeof runBuildCv>[1]);
-    } else {
-      const input = "letter" in json ? json : { letter: json };
-      outcome = await runBuildLetter(deps, { ...input, ...flags } as Parameters<typeof runBuildLetter>[1]);
+      return runBuildCv(deps, { ...input, ...flags, ...maxPages } as Parameters<typeof runBuildCv>[1]);
     }
-  } catch (err) {
-    // The same text the MCP tools return for a thrown error (see guard in tools/shared.ts).
-    io.err(err instanceof Error ? err.message : String(err));
-    return 1;
-  }
+    const input = "letter" in json ? json : { letter: json };
+    return runBuildLetter(deps, { ...input, ...flags } as Parameters<typeof runBuildLetter>[1]);
+  });
   (outcome.ok ? io.out : io.err)(outcome.text);
   return outcome.ok ? 0 : 1;
 }

@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.5.** Fifteen tools and a CLI, 329 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.6.** Fifteen tools and a CLI, 348 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -16,7 +16,7 @@ General job-search tools assume you can take any job. An international student i
 - some roles ask for years of UK residency, security clearance or a UK driving licence, and some ask for visa sponsorship that a given student may or may not need;
 - part-time work during term on a Student visa is capped at 20 hours a week;
 - pay must meet the National Minimum Wage, which changes every April and differs by age band;
-- a placement that needs a long commute, a driving licence or years of UK residency is a non-starter.
+- a placement that needs a driving licence or years of UK residency is a non-starter, and one far away means moving for a year.
 
 Checking every posting by hand is slow and easy to get wrong. This project encodes those checks once, in code that is tested, and keeps the results in a Google Sheet you can open on your phone.
 
@@ -145,7 +145,7 @@ Without `JOB_TRACKER_DATA` or `SHEET_ID` the server still starts: the CV, letter
 | `TAB_FULLTIME`, `TAB_PARTTIME`, `TAB_TRIAGE` | Tab names, if yours differ (also used by `init`). |
 | `JOB_TRACKER_OUTPUT` | Folder for CVs and letters (see `.env.example`). |
 
-For development: `npm test` runs the 329 unit tests (no account needed) and `npm run typecheck` the types.
+For development: `npm test` runs the 348 unit tests (no account needed) and `npm run typecheck` the types.
 
 ## Optional: use a Google Sheet instead
 
@@ -220,7 +220,7 @@ Every field has a default and unknown keys are rejected, so a typo is reported i
 | Part-time hours above the negotiable range | skip |
 | Part-time: zero-hours, shifts ending after midnight, heavy training or certificates (such as enhanced DBS), self-employed or commission-only, senior or "experience required" | skip when the posting says so; unknown never blocks |
 | Part-time: fixed shifts on a day in `partTime.unavailableDays` / `partTime.unconfirmedDays` | skip / warning |
-| Commute over your limit (separate limits for hybrid and on-site) | warning, or skip via `commute.overLimit`; a short commute is a bonus |
+| Commute over your limit (separate limits for hybrid and on-site) | part-time: warning, or skip via `commute.overLimit`. Placement: a note ("likely relocation") to compare locations, never a warning or skip. A short commute is a bonus |
 | Pay below the floor: the legal minimum for your age band on that date (21+ from `turns21On`), raised to `minHourlyWageGbp` if that is higher | skip for part-time, warning for placements and internships |
 | Fixed weekday daytime shifts | warning |
 
@@ -276,7 +276,9 @@ The weights are one constant, `RANK_WEIGHTS` in `src/rank/engine.ts`.
 
 After the title, heading parts are recognised by what they look like: a part with a year or "present" is the dates, a URL is the link, the first other part is the organisation (or tech stack) and anything else is the location.
 
-The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, ignoring spaces, dots and hyphens in tags (`Power BI` = `power-bi`). Common word forms match too (`statistics` = `statistical`, `model` = `modelling`): one ending is dropped when at least 4 letters remain. Words that name a field of their own, such as `marketing`, `engineering` or `training`, are never shortened, so `marketing` does not match `market`. It does not know synonyms, so `JS` and `JavaScript` are separate keywords.
+The parser reports problems (missing sections, items without bullets or dates, leftover `TODO` or `<...>` placeholders, untagged bullets) as warnings instead of failing. Matching is by whole word or phrase, ignoring spaces, dots and hyphens in tags (`Power BI` = `power-bi`). Common word forms match too (`statistics` = `statistical`, `model` = `modelling`): one ending is dropped when at least 4 letters remain. Words that name a field of their own, such as `marketing`, `engineering` or `training`, are never shortened, so `marketing` does not match `market`. It does not know synonyms, so `JS` and `JavaScript` are separate keywords. A short alias list in `src/profile/match.ts` lets `match_profile` and ranking count a vendor or practice through the product the profile names (`Anthropic` through `Claude Code`, `CI` through `GitHub Actions`), shown as "via alias"; it works one way only, and the CV validator ignores it, so a CV still names the product.
+
+If the profile cannot be read (for example a Google Drive or OneDrive folder that is offline), the tools use the last copy they read, kept in the temp folder (`job-tracker-mcp-profile-cache`, one file per profile path), and every answer starts with `WARNING: profile read from cache of <date>`. The copy is never written back over the profile. With no copy the error stands.
 
 ## CV builder
 
@@ -337,14 +339,16 @@ posting -> check_red_flags -> match_profile -> cv-writer -> cv-reviewer -> you: 
 
 | Who | Model | Does | Tools |
 |---|---|---|---|
-| `cv-writer` | Sonnet | Picks the items that suit this posting, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv`, `get_posting`, `get_document` |
-| `letter-writer` | Sonnet | Writes the cover letter or Indeed message to go with that CV, the same way | `get_profile`, `match_profile`, `build_letter`, `get_posting`, `get_document` |
+| `cv-writer` | Sonnet | Picks the items that suit this posting, builds the title and a 2-3 sentence Profile from the job title's own key words, words the bullets, cites an id for each, and fixes the CV until `build_cv` accepts it as a dry run (3 tries at most) | `get_profile`, `match_profile`, `build_cv`, `get_posting`, `get_document` |
+| `letter-writer` | Sonnet | Writes the cover letter or Indeed message to go with that CV, the same way, using only examples the CV shows | `get_profile`, `match_profile`, `build_letter`, `get_posting`, `get_document` |
 | `cv-reviewer` | Opus | Compares every line with its source for meaning, then checks relevance, gaps, spelling and length; for a letter also the tone, the facts about the employer and that it does not repeat the CV. Answers `PASS` or `CHANGES` | `get_profile`, `match_profile`, `get_document`, `get_posting` |
 | You | | Read the final texts, the verdicts and the gaps, say whether it is an Indeed application, and whether to write the files and the tracker row | |
 
 The two writers run on Sonnet, because they use the most tokens and `build_cv` and `build_letter` refuse their factual mistakes; the reviewer always runs on Opus, because it is the only check of meaning.
 
-Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round, in which each such line is deleted or put back into its source's own words; style points are shown to you as suggestions.
+Each document gets at most two reviews, and the reviewer labels every point `content` (wrong meaning, unsupported claim, contradiction with the posting) or `style`. Only content points still open after the second review start a third and last round, in which each such line is deleted or put back into its source's own words. If 3 or more style points are still open after the last review, the writer makes one polish pass on only those points (rewording, reordering or cutting; no new fact, source or item), checked again by the validator but not reviewed; you are told which points it applied. Fewer style points are shown to you as suggestions.
+
+A writer that `build_cv` or `build_letter` refuses is called again with the exact errors, at most twice more per document, before `/apply` stops and shows them. A step that returns nothing (a tool failed) stops the run with what came back, instead of waiting.
 
 **Who writes the Sheet.** `/apply` and `/find` never write it. `/apply` ends with a ready-made tracker row; the JOB SEARCH chat records "Applied" once you say you applied and the confirmation email arrives. The `add_application` tool stays (tested) but no command calls it.
 
@@ -428,6 +432,8 @@ test/                   one test file per module, synthetic fixtures only
 
 ## Roadmap
 
+What changed in each version from 0.9.2 on, and why, is in [CHANGELOG.md](CHANGELOG.md).
+
 - **v0.4.2** (done): CI, safer profile parsing and matching, short placements flagged as a fallback, every write tool tested on a real sheet.
 - **v0.4.3** (done): `list_applications`, dry-run previews that show the exact cell text, clearer notes when a company moves from watching.
 - **v0.4.4** (done): fixes from running v0.4.3 on the real tracker: `SKIP` in the Status column is respected, date rows typed under the watching list are not read as companies, and a warning when moving a company that already has an application.
@@ -453,6 +459,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.9.3** (done): `dist/cli.mjs`, a one-file CLI for `build_cv` and `build_letter` so the JOB SEARCH chat builds part-time CVs with the same code; an availability line; the PDF records what built it.
 - **v0.9.4** (done): the PDF embeds Liberation Sans (same line breaks as before, real text extraction), so it is about 20 KB; `build_cv` and `build_letter` refuse a PDF under 8 KB, with no padding.
 - **v0.9.5** (done): local-first tracker: a `.xlsx` file by default (`init` creates it, no account), Google Sheets optional via `SHEET_ID`; the server starts with no tracker and only the tracker tools say so.
+- **v0.9.6** (done): from the first real run compared with a hand-made CV: writer retry on refusal, one polish pass for open style points, a Profile and title from the job title's key words, a letter that uses the CV's examples, a profile cache for an offline drive, vendor aliases in `match_profile`, and a placement commute as a note. Details and reasons in [CHANGELOG.md](CHANGELOG.md).
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

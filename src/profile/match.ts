@@ -53,9 +53,41 @@ export function keywordMatches(keyword: string, tags: readonly string[], text: s
   return tags.some((t) => normKw(t) === nk || stemPhrase(t) === sk) || keywordInText(text, keyword);
 }
 
+/**
+ * Product -> the vendor or practice a posting may name instead. Only in match_profile and ranking, where a posting's
+ * "Anthropic" should find the profile's "Claude Code"; never in the CV validator, which still needs the cited text to name
+ * a skill. One way only: "Anthropic" in a profile is not evidence for "Claude Code". Keep it small and obvious: a tool that is
+ * its own product (Cursor, Copilot) gets no alias and counts only when the profile names it.
+ */
+export const ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "Claude Code": ["Anthropic", "Claude"],
+  Claude: ["Anthropic"],
+  ChatGPT: ["OpenAI"],
+  "GitHub Actions": ["CI", "CI/CD", "continuous integration"],
+};
+
+/**
+ * How a keyword is evidenced by these tags and text: "" when stated directly, the profile's term when only an alias
+ * gives it (ALIASES), null when not at all.
+ */
+export function evidenceFor(keyword: string, tags: readonly string[], text: string): string | null {
+  if (keywordMatches(keyword, tags, text)) return "";
+  const nk = normKw(keyword);
+  for (const [term, implied] of Object.entries(ALIASES)) {
+    if (implied.some((k) => normKw(k) === nk) && keywordMatches(term, tags, text)) return term;
+  }
+  return null;
+}
+
+/** A keyword as shown in match_profile: "Anthropic (via alias: Claude Code)" when only an alias gave it. */
+export const showKeyword = (keyword: string, via: Readonly<Record<string, string>>): string =>
+  via[keyword] ? `${keyword} (via alias: ${via[keyword]})` : keyword;
+
 export interface BulletMatch {
   bullet: Bullet;
   matched: string[];
+  /** Keyword -> the profile term that gave it, for keywords matched only through ALIASES. */
+  via: Record<string, string>;
 }
 export interface ItemMatch {
   section: string;
@@ -66,11 +98,14 @@ export interface ItemMatch {
   headingOnly: string[];
   /** Best-matching bullets first. */
   bullets: BulletMatch[];
+  /** Keyword -> profile term, for keywords this item gives only through ALIASES. */
+  via: Record<string, string>;
 }
 export interface ListedMatch {
   section: string;
   text: string;
   matched: string[];
+  via: Record<string, string>;
 }
 export interface MatchResult {
   keywords: string[];
@@ -112,29 +147,48 @@ export function matchProfile(
   for (const s of profile.sections) {
     if (isContact(s) || isNeverClaim(s)) continue;
 
+    /** Keywords these tags and text give evidence for, and which of them came through an alias. */
+    const hits = (tags: readonly string[], text: string) => {
+      const matched: string[] = [];
+      const via: Record<string, string> = {};
+      for (const k of keywords) {
+        const e = evidenceFor(k, tags, text);
+        if (e === null) continue;
+        matched.push(k);
+        if (e) via[k] = e;
+      }
+      return { matched, via };
+    };
+
     for (const b of s.loose) {
-      const matched = keywords.filter((k) => keywordMatches(k, b.tags, b.text));
+      const { matched, via } = hits(b.tags, b.text);
       if (matched.length === 0) continue;
       matched.forEach((k) => listedEvidence.add(k));
-      listed.push({ section: s.name, text: b.text, matched });
+      listed.push({ section: s.name, text: b.text, matched, via });
     }
 
     for (const item of s.items) {
       const covers = new Set<string>();
       const header = [item.title, item.org ?? ""].join(" ");
-      const headingHits = new Set(keywords.filter((k) => keywordMatches(k, item.tags, header)));
+      const heading = hits(item.tags, header);
+      const headingHits = new Set(heading.matched);
       headingHits.forEach((k) => covers.add(k));
+      // Keywords stated directly somewhere in the item; the rest came only through an alias.
+      const direct = new Set(heading.matched.filter((k) => !heading.via[k]));
+      const aliasOf: Record<string, string> = { ...heading.via };
 
       // A bullet only counts as evidence for the keywords it states itself (its own words or tags).
       // Heading tags and the tech stack belong to the item, not to every bullet under it.
       const bulletHits = new Set<string>();
       const bullets: BulletMatch[] = item.bullets.map((bullet) => {
-        const matched = keywords.filter((k) => keywordMatches(k, bullet.tags, bullet.text));
+        const { matched, via } = hits(bullet.tags, bullet.text);
         matched.forEach((k) => {
           covers.add(k);
           bulletHits.add(k);
+          if (via[k]) aliasOf[k] ??= via[k];
+          else direct.add(k);
         });
-        return { bullet, matched };
+        return { bullet, matched, via };
       });
       if (covers.size === 0) continue;
 
@@ -147,8 +201,9 @@ export function matchProfile(
         .filter((b) => b.matched.length > 0)
         .sort((a, b) => b.matched.length - a.matched.length || a.idx - b.idx)
         .slice(0, opts.bulletsPerItem)
-        .map(({ bullet, matched }) => ({ bullet, matched }));
-      items.push({ section: s.name, item, covers: keywords.filter((k) => covers.has(k)), headingOnly, bullets: best, order: order++, weight });
+        .map(({ bullet, matched, via }) => ({ bullet, matched, via }));
+      const via = Object.fromEntries(Object.entries(aliasOf).filter(([k]) => !direct.has(k)));
+      items.push({ section: s.name, item, covers: keywords.filter((k) => covers.has(k)), headingOnly, bullets: best, via, order: order++, weight });
     }
   }
 

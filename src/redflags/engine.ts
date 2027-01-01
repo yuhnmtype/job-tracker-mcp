@@ -218,25 +218,35 @@ export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation 
     if (unsure.length > 0) add("warn", "shift-days", `Fixed shifts on ${unsure.join(", ")}: your availability that day is not confirmed yet.`);
   }
 
-  // 7. Commute
+  // 7. Commute. For a placement (a year away, where moving is normal) it is a comparison point, never a limit:
+  // over the daily limit means likely relocation, a note. Part-time keeps the limit.
   const limit = commuteLimit(facts, rules);
   if (placement && facts.workMode === "unknown") {
     add(
       "check",
       "work-mode",
-      `Work pattern (on site, hybrid or remote) is not stated. The commute limit depends on it: ${rules.commute.hybridMaxMinutes} min for up to ${rules.commute.hybridMaxOfficeDays} office days, ${rules.commute.onsiteMaxMinutes} min otherwise.`
+      `Work pattern (on site, hybrid or remote) is not stated. It decides whether you would commute (up to ${rules.commute.hybridMaxMinutes} min for up to ${rules.commute.hybridMaxOfficeDays} office days, ${rules.commute.onsiteMaxMinutes} min otherwise) or more likely relocate.`
     );
   }
   if (limit) {
     if (facts.commuteMinutes === undefined) {
       const from = rules.homePostcode ? ` from ${rules.homePostcode}` : "";
-      add("check", "commute", `Commute${from} is not known (limit ${limit.minutes} min, ${limit.label}). Look it up in a maps app.`);
+      const use = placement ? "to compare locations; for a placement, moving is normal" : `limit ${limit.minutes} min, ${limit.label}`;
+      add("check", "commute", `Commute${from} is not known (${use}). Look it up in a maps app.`);
     } else if (facts.commuteMinutes > limit.minutes) {
-      add(
-        rules.commute.overLimit,
-        "commute",
-        `Commute of about ${facts.commuteMinutes} min exceeds your ${limit.minutes} min limit (${limit.label}).`
-      );
+      if (placement) {
+        add(
+          "note",
+          "commute",
+          `Commute of about ${facts.commuteMinutes} min is over the ${limit.minutes} min you would do daily (${limit.label}): likely relocation. Compare the location with your other options; on its own it is no reason to skip.`
+        );
+      } else {
+        add(
+          rules.commute.overLimit,
+          "commute",
+          `Commute of about ${facts.commuteMinutes} min exceeds your ${limit.minutes} min limit (${limit.label}).`
+        );
+      }
     } else if (facts.commuteMinutes <= limit.minutes * rules.commute.bonusFraction) {
       add("bonus", "commute", `Short commute of about ${facts.commuteMinutes} min.`);
     }

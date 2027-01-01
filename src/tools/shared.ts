@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { Config } from "../config.ts";
+import { withNotes } from "../notes.ts";
 import type { Issue } from "../cv/validate.ts";
 import type { LoadedProfile } from "../profile/load.ts";
 import type { LoadedRules } from "../rules/load.ts";
@@ -51,13 +52,12 @@ export function refusal(what: "CV" | "Letter", errors: Issue[], warnings: Issue[
   return { ok: false, text: lines.join("\n") };
 }
 
-/** Run a tool body and turn any thrown error into a readable isError result. */
+/**
+ * Run a tool body and turn any thrown error into a readable isError result. Warnings noted during the call (such as a
+ * profile read from its cache) go at the top of the answer.
+ */
 export async function guard(fn: () => Promise<Outcome>): Promise<CallToolResult> {
-  try {
-    return toResult(await fn());
-  } catch (err) {
-    return toResult({ ok: false, text: err instanceof Error ? err.message : String(err) });
-  }
+  return toResult(await withNotes(fn));
 }
 
 /** Cell values of one tracker row, as written to the sheet. */
