@@ -1,5 +1,5 @@
 {
-  "tests": 305,
+  "tests": 329,
   "static": [
     "typecheck",
     "unit tests",
@@ -9,6 +9,7 @@
     "baseline: no fewer unit tests, no missing check"
   ],
   "live": [
+    "config: SHEET_ID alone resolves to the google store",
     "rules load",
     "profile loads with 0 warnings",
     "list_applications: full-time has applications",

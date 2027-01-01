@@ -137,7 +137,16 @@ async function liveChecks(configFile) {
   const { rankPostingsInput } = await load("tools/rankPostings.ts");
   const { rankPostings } = await load("rank/engine.ts");
 
-  const google = new GoogleSheetsPort(raw.sheetId);
+  const { openStore } = await load("sheets/stores.ts");
+  // The registration's env: SHEET_ID set, no JOB_TRACKER_STORE or JOB_TRACKER_DATA. It must pick the google store.
+  const { JOB_TRACKER_STORE: _s, JOB_TRACKER_DATA: _d, ...env } = process.env;
+  const config = loadConfig({ ...env, SHEET_ID: raw.sheetId });
+  const google = openStore(config);
+  check("config: SHEET_ID alone resolves to the google store", () => {
+    assert.equal(config.store, "google");
+    assert.ok(google instanceof GoogleSheetsPort, google.constructor.name);
+    return config.store;
+  });
   const refuse = async () => {
     throw new Error("verify must never write");
   };
@@ -149,7 +158,7 @@ async function liveChecks(configFile) {
       deleteRow: refuse,
       updateRange: refuse,
     },
-    config: loadConfig({ ...process.env, SHEET_ID: raw.sheetId }),
+    config,
     loadRules: () => loadRules(path("rules")),
     loadProfile: () => loadProfile(path("profile")),
     cvDir: () => {

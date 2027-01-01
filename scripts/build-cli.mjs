@@ -58,6 +58,8 @@ const result = await build({
   logLevel: "warning",
   plugins: [inlineTrie, inlineFonts],
   loader: { ".ttf": "binary" },
+  // unzipper (under exceljs) requires the AWS SDK only inside Open.s3_v3, which nothing here calls.
+  external: ["@aws-sdk/client-s3"],
   // Some bundled packages are CommonJS and call require() for Node built-ins; ESM has no require, so make one.
   banner: { js: FONT_NOTICE + 'import { createRequire as __jtCreateRequire } from "node:module"; const require = __jtCreateRequire(import.meta.url);' },
 });

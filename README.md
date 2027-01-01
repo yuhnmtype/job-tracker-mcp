@@ -3,11 +3,11 @@
 [![tests](https://github.com/yuhnmtype/job-tracker-mcp/actions/workflows/test.yml/badge.svg)](https://github.com/yuhnmtype/job-tracker-mcp/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that lets Claude run a UK job search from a Google Sheet: track applications, screen postings against your own rules, and keep CVs grounded in a profile of things you have actually done.
+An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that lets Claude run a UK job search from a spreadsheet (a local `.xlsx` file, or a Google Sheet): track applications, screen postings against your own rules, and keep CVs grounded in a profile of things you have actually done.
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.4.** Fifteen tools and a CLI, 305 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.5.** Fifteen tools and a CLI, 329 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -86,27 +86,69 @@ job-tracker-mcp ── tools/          one file per tool, input validated with Z
    │               cv/             CV and letter validator and the .docx, .pdf and .txt renderers
    │               tracker/        sheet layout parser, dates, Overview sync
    ▼
-SheetsPort (interface)
-   ├── GoogleSheetsPort   real Google Sheets REST client (service account)
+SheetsPort (interface)       picked by JOB_TRACKER_STORE (sheets/stores.ts)
+   ├── XlsxSheetsPort     local .xlsx file (exceljs), the default: no account
+   ├── GoogleSheetsPort   Google Sheets REST client (service account), optional
    └── MemorySheetsPort   in-memory fake used by the tests
+One contract test suite runs against the xlsx and in-memory stores.
 ```
 
 Design choices:
 
 - **Rules in code, not in a prompt.** The same posting always gets the same verdict, and every rule has tests.
 - **Personal data stays outside the repo.** Your rules (postcode, visa situation) and profile (CV facts) live in private files that are re-read on every call and are listed in `.gitignore`.
-- **The tools depend on an interface, not on Google**, so the whole suite runs without network access or credentials.
+- **The tools depend on an interface, not on Google**, so the tracker can be a local file or a Google Sheet, and the whole suite runs without network access or credentials.
 - **Safe writes.** Dry runs, duplicate checks, refusal on ambiguous matches, and formula-injection escaping for anything written to the sheet.
 
-## Quick start
+## Quick start (no accounts)
 
-Requires **Node.js 22 or later** (CI runs 22 and 24).
+Requires **Node.js 22 or later** (CI runs 22 and 24). The tracker is a local `.xlsx` file: no Google account, no key.
 
 ```sh
+git clone https://github.com/yuhnmtype/job-tracker-mcp.git
+cd job-tracker-mcp
 npm install
-npm test            # 267 unit tests, no Google account needed
-npm run typecheck
+node dist/cli.mjs init --data /absolute/path/to/tracker.xlsx
 ```
+
+`init` creates the workbook with the tabs `Full-time placement`, `Part-time` and `Triage` laid out as in [Expected sheet layout](#expected-sheet-layout). It never overwrites an existing file, and it prints the line that registers the server:
+
+```sh
+claude mcp add job-tracker --scope user \
+  --env JOB_TRACKER_DATA=/absolute/path/to/tracker.xlsx \
+  --env JOB_TRACKER_PROFILE=/absolute/path/to/profile.md \
+  --env JOB_TRACKER_RULES=/absolute/path/to/rules.json \
+  -- npx tsx /absolute/path/to/job-tracker-mcp/src/index.ts
+```
+
+On Windows, put it on one line in PowerShell, with paths like `D:\path\to\tracker.xlsx`.
+
+Then copy `profile.example.md` and `rules.example.json` somewhere outside the repo, edit them, and point `JOB_TRACKER_PROFILE` and `JOB_TRACKER_RULES` at them (see [Personal rules](#personal-rules-private-file) and [Master profile](#master-profile-private-file)). Check with `claude mcp list` (it should say **Connected**), then ask Claude:
+
+> "Which applications need a follow-up this week?"
+
+**On your phone.** Keep the `.xlsx` in a synced folder (OneDrive, Google Drive, Dropbox, iCloud Drive) and open it in the Excel or Sheets app. The trade-offs of a file instead of a shared sheet:
+
+- **Close the file in Excel before a tool writes to it.** Excel locks an open workbook; the tool then stops with "close it and try again" and writes nothing.
+- **Don't edit on the phone while a tool is writing.** Each write checks that the file is unchanged since the tool read it; if a sync brought in your phone edit meanwhile, the tool refuses with "the tracker changed since it was read" and you ask again. It cannot see a phone edit that has not synced yet: then whichever save reaches the file last wins (some sync apps keep the other as a conflict copy). Nothing merges two edits.
+- Every write goes to a temporary file that then replaces the tracker, so a crash or a locked file never leaves half a workbook.
+- The Overview counts are formulas that the file does not store calculated. Excel and Sheets recalculate them when they open the file.
+
+Without `JOB_TRACKER_DATA` or `SHEET_ID` the server still starts: the CV, letter, screening and ranking tools work, and the six tracker tools answer that no tracker is set up.
+
+| Env var | Meaning |
+|---|---|
+| `JOB_TRACKER_STORE` | `xlsx`, `google` or `none`. Unset: `google` when `SHEET_ID` is set, else `xlsx` when `JOB_TRACKER_DATA` is set, else `none`. |
+| `JOB_TRACKER_DATA` | Absolute path of the tracker `.xlsx` (xlsx store). |
+| `SHEET_ID`, `GOOGLE_APPLICATION_CREDENTIALS` | The Google store, below. |
+| `TAB_FULLTIME`, `TAB_PARTTIME`, `TAB_TRIAGE` | Tab names, if yours differ (also used by `init`). |
+| `JOB_TRACKER_OUTPUT` | Folder for CVs and letters (see `.env.example`). |
+
+For development: `npm test` runs the 329 unit tests (no account needed) and `npm run typecheck` the types.
+
+## Optional: use a Google Sheet instead
+
+The same tools work on a Google Sheet through the Sheets API. It needs a Google Cloud project and a service account, but several devices can edit the sheet at once.
 
 ### 1. Give the server access to your sheet
 
@@ -115,11 +157,7 @@ npm run typecheck
 3. Copy the key's `client_email` and **share your sheet with that address as Editor**. The account can then reach that one sheet and nothing else.
 4. Copy the sheet ID from its URL (the part between `/d/` and `/edit`).
 
-### 2. Add your private files (optional but recommended)
-
-Copy `rules.example.json` and `profile.example.md` somewhere outside the repo and edit them. See [Personal rules](#personal-rules-private-file) and [Master profile](#master-profile-private-file).
-
-### 3. Register it in Claude Code
+### 2. Register it in Claude Code
 
 macOS / Linux:
 
@@ -138,19 +176,15 @@ Windows (PowerShell, one line):
 claude mcp add job-tracker --scope user --env SHEET_ID=<your-sheet-id> --env GOOGLE_APPLICATION_CREDENTIALS=D:\path\to\service-account.json --env JOB_TRACKER_RULES=D:\path\to\rules.json --env JOB_TRACKER_PROFILE=D:\path\to\profile.md -- npx tsx D:\path\to\job-tracker-mcp\src\index.ts
 ```
 
-Check it with `claude mcp list` (it should say **Connected**), then ask Claude:
-
-> "Which applications need a follow-up this week?"
-
-Optional env vars: `TAB_FULLTIME`, `TAB_PARTTIME`, `TAB_TRIAGE` if your tabs are named differently and `JOB_TRACKER_OUTPUT` for the folder of CVs and letters (see `.env.example`).
+The profile and rules are as in the quick start. Create the tabs by hand as in [Expected sheet layout](#expected-sheet-layout), or run `init` and import the `.xlsx` into Google Sheets.
 
 ## Expected sheet layout
 
-One tab per list (defaults: `Full-time placement`, `Part-time`):
+One tab per list (defaults: `Full-time placement`, `Part-time`). `init` creates this layout:
 
 ```
 Title row(s)
-Overview                 <- label / value pairs: Total, Action needed, Waiting, Rejected
+Overview                 <- label / value pairs: Total, Action needed, Waiting, Interview, Offer, Rejected
 Total          8
 ...
 (blank)
@@ -161,7 +195,9 @@ Not applied yet / watching   <- optional section (ends at a blank row)
 ...anything else below is ignored
 ```
 
-Columns are found by header name, so their order can change. Statuses: `Action needed`, `Waiting`, `Interview`, `Offer`, `Rejected`. The first time a status without an Overview row is used, the server inserts that row inside the Overview block and changes nothing else. Formula cells in the Overview are left alone, but a write warns you when a formula's row range (such as `=COUNTA(A11:A41)`) stops before the last application, because Sheets does not widen it.
+Columns are found by header name, so their order can change. Statuses: `Action needed`, `Waiting`, `Interview`, `Offer`, `Rejected`. The first time a status without an Overview row is used, the server inserts that row inside the Overview block and changes nothing else. Formula cells in the Overview are left alone, but a write warns you when a formula's row range (such as `=COUNTA(A11:A41)`) stops before the last application, because Sheets does not widen it. The `.xlsx` store does not rewrite formula references at all when rows move, so `init` writes whole-column counts such as `=COUNTIF(D:D,"Waiting")`, and Total adds up the rows above it.
+
+The `Triage` tab is an inbox with the headers `Date found`, `Company`, `Role`, `Location`, `Source`, `Link`, `Verdict`, `Reason`, `Evidence (JD read / title only)`, `Closing date` and `Status`. `list_triage` reads it and nothing here writes it.
 
 ## Personal rules (private file)
 
@@ -323,14 +359,15 @@ The agents live in `.claude/agents/` and the command in `.claude/commands/`. The
 
 ## Privacy and security
 
-- The service account has no project roles; its only access is the one sheet you share with it.
+- With the `.xlsx` store the tracker never leaves your computer (or your sync folder), and no account is involved.
+- With the Google store the service account has no project roles; its only access is the one sheet you share with it.
 - Keys, rules, profile and `.env` files are ignored by git, and the repo has GitHub push protection on.
 - CVs and letters are written outside the repo by default, and git ignores `.docx`, `.pdf`, `*_CV_*` and `*_Cover_Letter_*` files.
-- The server talks only to Google (to sign in with the key and to call the Sheets API). It logs to stderr and sends your data nowhere else.
+- With the Google store the server talks only to Google (to sign in with the key and to call the Sheets API); with the `.xlsx` store it makes no network calls. It logs to stderr and sends your data nowhere else.
 
 ## Building from another machine
 
-`dist/cli.mjs` is `build_cv` and `build_letter` in one committed file: the same schema, checks, renderers and page count, with no Sheet access and no Google credentials. It needs only Node 22 or later, not `npm install`, so a sandbox that can reach GitHub can use it:
+`dist/cli.mjs` is `init`, `build_cv` and `build_letter` in one committed file (about 4.9 MB, most of it exceljs and the fonts): the same schema, checks, renderers and page count, with no Sheet access and no Google credentials. It needs only Node 22 or later, not `npm install`, so a sandbox that can reach GitHub can use it:
 
 ```sh
 git clone https://github.com/yuhnmtype/job-tracker-mcp.git
@@ -378,7 +415,8 @@ test/                   one test file per module, synthetic fixtures only
 
 ## Limitations
 
-- Needs a service account (or Application Default Credentials with the Sheets scope); there is no browser sign-in flow yet.
+- The Google store needs a service account (or Application Default Credentials with the Sheets scope); there is no browser sign-in flow yet. The `.xlsx` store needs nothing.
+- The `.xlsx` store is one file, one writer: close it in Excel before a tool writes, and don't edit it elsewhere at the same moment (see the quick start).
 - Dates like `29 Oct` get the nearest year to today, because the sheet does not store one.
 - `mark_applied` inserts the new row before deleting the old one, so a failure in between leaves a duplicate, never a lost row.
 - `check_red_flags` is only as good as the facts it is given; it cannot look up a commute time.
@@ -413,12 +451,13 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.9.2** (done): the rules match the Job Search Hub: pay floor = max(personal minimum, legal minimum by age on the date), part-time hard blockers, a read part-time JD with no hours or pay is skipped; /apply no longer writes the Sheet and takes screen notes as hints.
 - **v0.9.3** (done): `dist/cli.mjs`, a one-file CLI for `build_cv` and `build_letter` so the JOB SEARCH chat builds part-time CVs with the same code; an availability line; the PDF records what built it.
 - **v0.9.4** (done): the PDF embeds Liberation Sans (same line breaks as before, real text extraction), so it is about 20 KB; `build_cv` and `build_letter` refuse a PDF under 8 KB, with no padding.
+- **v0.9.5** (done): local-first tracker: a `.xlsx` file by default (`init` creates it, no account), Google Sheets optional via `SHEET_ID`; the server starts with no tracker and only the tracker tools say so.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 
 ## Acknowledgements
 
-The overall workflow (profile → find → rank → apply → track) is inspired by [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) (MIT). This project shares no code with it; it focuses on UK rules, a Google Sheet as the tracker, and tested, deterministic checks.
+The overall workflow (profile → find → rank → apply → track) is inspired by [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) (MIT). This project shares no code with it; it focuses on UK rules, a spreadsheet as the tracker, and tested, deterministic checks.
 
 ## License
 

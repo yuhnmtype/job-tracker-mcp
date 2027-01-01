@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { replaceFile } from "../fsutil.ts";
 import { decodeEntities } from "./schema.ts";
 
 /**
@@ -31,19 +32,6 @@ const ID = new RegExp(`^(?:${KINDS.join("|")})-[0-9a-f]{12}$`);
 /** Every string with HTML entities decoded: what a writer meant by "Analysis &amp; Automation". */
 export const decodeDeep = <T>(value: T): T => JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "string" ? decodeEntities(v) : v));
 
-/** Move `from` over `to`. Windows refuses (EPERM, EBUSY) while another save moves its own file there, so try again. */
-async function replace(from: string, to: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await rename(from, to);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (attempt >= 20 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw err;
-      await new Promise((r) => setTimeout(r, 5 * attempt));
-    }
-  }
-}
-
 /** Save and return the id. The id is a hash of the document, so saving the same document twice is harmless. */
 export async function saveDoc(dir: string, entry: Omit<StoredDoc, "id">): Promise<string> {
   const id = `${entry.kind}-${createHash("sha256").update(JSON.stringify(entry.document)).digest("hex").slice(0, 12)}`;
@@ -62,7 +50,7 @@ export async function saveDoc(dir: string, entry: Omit<StoredDoc, "id">): Promis
       // written again, so its text and report are the current build's, not an older version's.
       const old = JSON.parse(await readFile(file, "utf8")) as StoredDoc;
       if (JSON.stringify(old.document) !== JSON.stringify(entry.document)) throw new Error(`Document store: ${id} already holds a different document.`);
-      await replace(tmp, file);
+      await replaceFile(tmp, file);
     }
   } finally {
     await rm(tmp, { force: true });

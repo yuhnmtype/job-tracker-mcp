@@ -1,20 +1,37 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { defaultDocDir } from "./cv/store.ts";
 import { loadProfile } from "./profile/load.ts";
 import { runBuildCv } from "./tools/buildCv.ts";
 import { runBuildLetter } from "./tools/buildLetter.ts";
 import type { BuildDeps, Outcome } from "./tools/shared.ts";
+import { loadConfig } from "./config.ts";
 import { todayLondon } from "./tracker/dates.ts";
+import { createTracker } from "./tracker/template.ts";
 import { VERSION } from "./version.ts";
 
 export const USAGE = `job-tracker CLI v${VERSION}
-Usage: node dist/cli.mjs build-cv|build-letter --profile <profile.md> --doc <document.json> [--out <dir>] [--dry-run]
+Usage: node dist/cli.mjs init --data <path/to/tracker.xlsx>
+       node dist/cli.mjs build-cv|build-letter --profile <profile.md> --doc <document.json> [--out <dir>] [--dry-run]
          [--keywords "Python,SQL"] [--max-pages 1|2]
+init creates a new tracker workbook (it never overwrites one) and prints the line that registers the server with it.
 --doc is the document as get_document stores it (a CV; or {letter, employerFacts}), or a whole build_cv / build_letter input.
-Same checks and renderers as the MCP tools. No Sheet, no Google credentials.`;
+build-cv and build-letter: the same checks and renderers as the MCP tools. No Sheet, no Google credentials.`;
+
+/** The repository folder: this file is src/cli.ts, or dist/cli.mjs once bundled. */
+const repoRoot = () => resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const quote = (p: string) => (/[\s"]/.test(p) ? `"${p.replace(/"/g, '\\"')}"` : p);
+
+/** The `claude mcp add` line for a local tracker: no Google values. */
+export const registerLine = (data: string, root = repoRoot()) =>
+  [
+    "claude mcp add job-tracker --scope user",
+    `--env JOB_TRACKER_DATA=${quote(data)}`,
+    "--env JOB_TRACKER_PROFILE=<path/to/profile.md> --env JOB_TRACKER_RULES=<path/to/rules.json>",
+    `-- npx tsx ${quote(resolve(root, "src", "index.ts"))}`,
+  ].join(" ");
 
 export interface Io {
   out: (text: string) => void;
@@ -29,6 +46,7 @@ export async function runCli(argv: string[], io: Io, today: () => string = today
       args: argv,
       allowPositionals: true,
       options: {
+        data: { type: "string" },
         profile: { type: "string" },
         doc: { type: "string" },
         out: { type: "string" },
@@ -47,8 +65,32 @@ export async function runCli(argv: string[], io: Io, today: () => string = today
   const { values: v, positionals } = args;
   if (v.help) return (io.out(USAGE), 0);
   const [command, ...extra] = positionals;
-  if (command !== "build-cv" && command !== "build-letter") return usage(`Unknown command "${command ?? ""}": use build-cv or build-letter.`);
+  if (command !== "init" && command !== "build-cv" && command !== "build-letter") {
+    return usage(`Unknown command "${command ?? ""}": use init, build-cv or build-letter.`);
+  }
   if (extra.length > 0) return usage(`Unexpected argument(s): ${extra.join(" ")}`);
+  if (command === "init") {
+    if (!v.data) return usage("Missing --data <path/to/tracker.xlsx>.");
+    if (!/\.xlsx$/i.test(v.data)) return usage(`--data must name an .xlsx file: ${v.data}`);
+    const file = resolve(v.data);
+    const { tabs, triageTab } = loadConfig();
+    try {
+      await createTracker(file, { ...tabs, triage: triageTab }, today());
+    } catch (err) {
+      io.err((err as Error).message);
+      return 1;
+    }
+    io.out(
+      [
+        `Created ${file} with the tabs ${tabs["full-time"]}, ${tabs["part-time"]} and ${triageTab}.`,
+        "Keep it in a synced folder (OneDrive, Google Drive, Dropbox) to see it on your phone; close it in Excel before a tool writes to it.",
+        "Register the server with it (replace the two <...> paths, or leave those --env parts out):",
+        "",
+        registerLine(file),
+      ].join("\n")
+    );
+    return 0;
+  }
   if (!v.profile) return usage("Missing --profile <profile.md>.");
   if (!v.doc) return usage("Missing --doc <document.json>.");
   if (v["max-pages"] !== undefined && command !== "build-cv") return usage("--max-pages is only for build-cv.");

@@ -1,6 +1,6 @@
 import type { Grid, SheetsPort } from "./port.ts";
 
-/** In-memory SheetsPort used by tests. Mimics how Sheets trims nothing and shifts rows on insert. */
+/** In-memory SheetsPort used by tests. Mimics how Sheets reads (trimmed) and shifts rows on insert. */
 export class MemorySheetsPort implements SheetsPort {
   private tabs = new Map<string, Grid>();
 
@@ -16,8 +16,15 @@ export class MemorySheetsPort implements SheetsPort {
     return t;
   }
 
+  /** Like the Sheets API, leaves out empty cells at the end of a row and empty rows at the end of the tab. */
   async getValues(tab: string): Promise<Grid> {
-    return this.tab(tab).map((r) => [...r]);
+    const grid = this.tab(tab).map((r) => {
+      const row = [...r];
+      while (row.length > 0 && row.at(-1) === "") row.pop();
+      return row;
+    });
+    while (grid.length > 0 && grid.at(-1)!.length === 0) grid.pop();
+    return grid;
   }
 
   async insertRowAfter(tab: string, afterRow: number): Promise<void> {

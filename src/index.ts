@@ -5,13 +5,14 @@ import { defaultDocDir } from "./cv/store.ts";
 import { loadProfile } from "./profile/load.ts";
 import { loadRules } from "./rules/load.ts";
 import { createServer } from "./server.ts";
-import { GoogleSheetsPort } from "./sheets/googleSheets.ts";
+import { openStore } from "./sheets/stores.ts";
 import { todayLondon } from "./tracker/dates.ts";
 import { VERSION } from "./version.ts";
 
 const config = loadConfig();
 const deps = {
-  port: new GoogleSheetsPort(config.sheetId),
+  // Never throws: with no tracker, or a broken one, only the tracker tools report it; the other tools work.
+  port: openStore(config),
   config,
   loadRules: () => loadRules(),
   loadProfile: () => loadProfile(),
