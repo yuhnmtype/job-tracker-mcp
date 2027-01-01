@@ -1,5 +1,5 @@
 {
-  "tests": 282,
+  "tests": 292,
   "static": [
     "typecheck",
     "unit tests",
