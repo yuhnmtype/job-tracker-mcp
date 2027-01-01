@@ -83,7 +83,8 @@ export async function runCli(argv: string[], io: Io, today: () => string = today
     io.out(
       [
         `Created ${file} with the tabs ${tabs["full-time"]}, ${tabs["part-time"]} and ${triageTab}.`,
-        "Keep it in a synced folder (OneDrive, Google Drive, Dropbox) to see it on your phone; close it in Excel before a tool writes to it.",
+        "Keep it in a synced folder (OneDrive, Google Drive, Dropbox) to see it on your phone: sync only that folder, never a whole drive",
+        "or a project folder (that uploads .git and private keys). Close it in Excel before a tool writes to it.",
         "Register the server with it (replace the two <...> paths, or leave those --env parts out):",
         "",
         registerLine(file),

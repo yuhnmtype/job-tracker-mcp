@@ -127,8 +127,9 @@ Then copy `profile.example.md` and `rules.example.json` somewhere outside the re
 
 > "Which applications need a follow-up this week?"
 
-**On your phone.** Keep the `.xlsx` in a synced folder (OneDrive, Google Drive, Dropbox, iCloud Drive) and open it in the Excel or Sheets app. The trade-offs of a file instead of a shared sheet:
+**On your phone.** Keep the `.xlsx` in a synced folder (OneDrive, Google Drive, Dropbox, iCloud Drive) and open it in the Excel or Sheets app. Keep in mind:
 
+- **Sync only the folder that holds `tracker.xlsx`** (and your profile, if you like). Never back up a whole drive or a project folder with Google Drive or OneDrive: they upload everything in it, including `.git`, `.venv` and private files such as keys.
 - **Close the file in Excel before a tool writes to it.** Excel locks an open workbook; the tool then stops with "close it and try again" and writes nothing.
 - **Don't edit on the phone while a tool is writing.** Each write checks that the file is unchanged since the tool read it; if a sync brought in your phone edit meanwhile, the tool refuses with "the tracker changed since it was read" and you ask again. It cannot see a phone edit that has not synced yet: then whichever save reaches the file last wins (some sync apps keep the other as a conflict copy). Nothing merges two edits.
 - Every write goes to a temporary file that then replaces the tracker, so a crash or a locked file never leaves half a workbook.
