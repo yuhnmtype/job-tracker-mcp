@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.2.** Fifteen tools, 282 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.3.** Fifteen tools and a CLI, 301 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -259,6 +259,8 @@ The layout follows a one-page "General CV": name, title and contact line centred
 
 It is built **with a warning** when its PDF is over two A4 pages or its last page holds fewer than about 10 lines, a source is used by two bullets, or an item has no bullets. The PDF is rendered on a dry run too, so the page count in the report is the real one (Word may break pages slightly differently). With `maxPages` (1 or 2) a longer CV is refused instead.
 
+A part-time CV may add an **availability line** (`availability`: text and sources), shown as "Availability: ..." under the contact line. It cites a profile line, usually under Target, and is checked like any other line, so "25 hours" is refused when the line says 20. An item may have as many bullets as the profile backs (3-4 for a part-time job is fine). Each PDF records what built it in its Creator field ("job-tracker MCP v0.9.3" or "job-tracker CLI v0.9.3").
+
 Files go to `JOB_TRACKER_OUTPUT`, or a `cv` folder next to your profile file, as `<date>-<company>/<Name>_CV_<Company>.docx` (and `.pdf`, `.txt`). An existing CV is never overwritten; the next one gets `-2`. The layout is A4, one column, with no tables, photo or date of birth.
 
 The validator checks sources, numbers, terms, skills and those verbs, **not meaning**: it cannot tell that "helped build" became "built". Read the CV before you send it.
@@ -323,6 +325,23 @@ The agents live in `.claude/agents/` and the command in `.claude/commands/`. The
 - Keys, rules, profile and `.env` files are ignored by git, and the repo has GitHub push protection on.
 - CVs and letters are written outside the repo by default, and git ignores `.docx`, `.pdf`, `*_CV_*` and `*_Cover_Letter_*` files.
 - The server talks only to Google (to sign in with the key and to call the Sheets API). It logs to stderr and sends your data nowhere else.
+
+## Building from another machine
+
+`dist/cli.mjs` is `build_cv` and `build_letter` in one committed file: the same schema, checks, renderers and page count, with no Sheet access and no Google credentials. It needs only Node 22 or later, not `npm install`, so a sandbox that can reach GitHub can use it:
+
+```sh
+git clone https://github.com/yuhnmtype/job-tracker-mcp.git
+node job-tracker-mcp/dist/cli.mjs build-cv --profile /path/to/profile.md --doc cv.json --dry-run
+node job-tracker-mcp/dist/cli.mjs build-cv --profile /path/to/profile.md --doc cv.json --out ./out
+node job-tracker-mcp/dist/cli.mjs build-letter --profile /path/to/profile.md --doc letter.json --keywords "Python,SQL"
+```
+
+- `--doc` is the document as `get_document` stores it (a CV; or `{letter, employerFacts}`), or a whole `build_cv` / `build_letter` input. `--keywords` and `--max-pages` are the tools' `jobKeywords` and `maxPages`.
+- Exit 0: valid (or written). Exit 1: refused, with the same message the tool gives. Exit 2: bad arguments or an unreadable file.
+- The profile is yours and stays outside the repo: keep one copy (for example in a synced folder) and pass its path. Nothing private is in the repo.
+- Try it with the examples: `node dist/cli.mjs build-cv --profile profile.example.md --doc examples/part-time-cv.example.json --dry-run`.
+- After changing `src/`, run `npm run build:cli` and commit `dist/cli.mjs`; `npm run verify` and CI fail when it differs from a fresh build.
 
 ## Development
 
@@ -390,6 +409,7 @@ test/                   one test file per module, synthetic fixtures only
 - **v0.9.0** (done): `/find` and `list_triage`: the Triage tab read by header, duplicates set apart, job pages read for the top 10 only, and a title-only posting never ranked OK.
 - **v0.9.1** (done): a page that says the job expired or is not accepting applications makes it `CLOSED`, never ranked; /find reads past rows with no link until 5 jobs are confirmed open; tracking links retried in their plain form; hours and alert brackets ignored in duplicate checks.
 - **v0.9.2** (done): the rules match the Job Search Hub: pay floor = max(personal minimum, legal minimum by age on the date), part-time hard blockers, a read part-time JD with no hours or pay is skipped; /apply no longer writes the Sheet and takes screen notes as hints.
+- **v0.9.3** (done): `dist/cli.mjs`, a one-file CLI for `build_cv` and `build_letter` so the JOB SEARCH chat builds part-time CVs with the same code; an availability line; the PDF records what built it.
 - **v0.8** (next): a Listings tab for postings you are watching, and a check against the UK register of licensed visa sponsors.
 - **Later**: interview preparation, suggesting tracker updates from Gmail, packaging as a Claude plugin.
 

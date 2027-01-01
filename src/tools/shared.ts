@@ -19,7 +19,12 @@ export interface Deps {
   docDir: () => string;
   /** Injectable clock so tests are deterministic. Returns YYYY-MM-DD (Europe/London). */
   today: () => string;
+  /** Written into each PDF's Creator field, e.g. "job-tracker MCP v0.9.3", so a file can be traced to what built it. */
+  generator?: string;
 }
+
+/** What build_cv and build_letter need: no Sheet, no rules. The CLI builds only this. */
+export type BuildDeps = Pick<Deps, "loadProfile" | "cvDir" | "docDir" | "today" | "generator">;
 
 /** Result of running a tool, independent of the MCP wire format. */
 export interface Outcome {

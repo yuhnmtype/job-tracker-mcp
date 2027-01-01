@@ -3,7 +3,7 @@ import type { ResolvedCv } from "../resolve.ts";
 
 /** Plain text, for pasting into application forms. */
 export function renderTxt(cv: ResolvedCv): string {
-  const out = [cv.name, cv.title, cv.contact].filter((l): l is string => Boolean(l));
+  const out = [cv.name, cv.title, cv.contact, cv.availability].filter((l): l is string => Boolean(l));
   if (cv.headline) out.push("", "PROFILE", cv.headline);
   for (const s of cv.sections) {
     out.push("", s.heading.toUpperCase());

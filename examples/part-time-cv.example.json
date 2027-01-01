@@ -1,0 +1,22 @@
+{
+  "target": { "company": "Example Cafe", "role": "Barista (part-time)" },
+  "title": "Part-time",
+  "availability": { "text": "up to 20 hours a week in term time, weekends and evenings", "sources": ["target#1"] },
+  "sections": [
+    { "heading": "Education", "items": [{ "ref": "education/bsc-computer-science", "bullets": [] }] },
+    {
+      "heading": "Experience",
+      "items": [
+        { "ref": "experience/shop-assistant", "bullets": [{ "text": "Served customers and handled cash at the till", "sources": ["experience/shop-assistant#1"] }] },
+        {
+          "ref": "experience/data-analyst-freelance",
+          "bullets": [
+            { "text": "Cleaned and validated client datasets using Python and pandas", "sources": ["experience/data-analyst-freelance#1"] },
+            { "text": "Built weekly dashboards in Power BI for non-technical stakeholders", "sources": ["experience/data-analyst-freelance#2"] }
+          ]
+        }
+      ]
+    },
+    { "heading": "Skills", "lines": [{ "text": "Tools: Git, Power BI, Google Sheets", "sources": ["skills#2"] }] }
+  ]
+}

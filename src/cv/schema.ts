@@ -38,6 +38,9 @@ export const cvSchema = z.strictObject({
     .min(1)
     .optional()
     .describe("1-2 sentence profile at the top. Its sources are the items and lines used in the CV, plus the profile's Target and Work authorisation lines"),
+  availability: line
+    .optional()
+    .describe('Part-time CVs: one line on when the user can work, e.g. "weekends and evenings, up to 20 hours a week". Cite the profile line it comes from (Target or Notes); shown as "Availability: ..." under the contact line. Left out: no line'),
   sections: z
     .array(
       z.strictObject({

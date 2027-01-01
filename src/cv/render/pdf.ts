@@ -1,4 +1,9 @@
 import PDFDocument from "pdfkit";
+// @ts-expect-error: @types/pdfkit 0.17 does not describe pdfkit 0.21's font modules or registerStdFonts.
+import Helvetica from "pdfkit/standard-fonts/Helvetica";
+// @ts-expect-error: as above.
+import HelveticaBold from "pdfkit/standard-fonts/HelveticaBold";
+import * as pdfkit from "pdfkit";
 import { toAscii } from "../../profile/parse.ts";
 import type { ResolvedLetter } from "../letter.ts";
 import type { ResolvedCv } from "../resolve.ts";
@@ -11,6 +16,9 @@ export const unsupportedInPdf = (text: string): string[] => [...new Set(text)].f
 
 // shortcut: no embedded font, so letters outside Windows-1252 are simplified; embed a licensed .ttf if a CV needs them.
 const pdfText = (text: string): string => [...text].map((c) => (SUPPORTED.has(c) ? c : toAscii(c) || "?")).join("");
+
+// The two fonts the CV and letter use, registered from modules so a one-file bundle (dist/cli.mjs) needs no font files.
+(pdfkit as unknown as { registerStdFonts: (...fonts: unknown[]) => void }).registerStdFonts(Helvetica, HelveticaBold);
 
 const MARGIN = 50;
 
@@ -29,10 +37,11 @@ export interface Pdf {
 function open(
   title: string,
   author: string,
+  generator: string | undefined,
   margins = { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN },
   lineHeight?: number
 ): { doc: PDFKit.PDFDocument; finish: () => Promise<Pdf> } {
-  const doc = new PDFDocument({ size: "A4", margins, lang: "en-GB", info: { Title: title, Author: author } });
+  const doc = new PDFDocument({ size: "A4", margins, lang: "en-GB", info: { Title: title, Author: author, ...(generator ? { Creator: generator } : {}) } });
   let pages = 1; // the first page exists before anyone can listen
   doc.on("pageAdded", () => pages++);
   const done = new Promise<Omit<Pdf, "lastPageLines">>((resolve, reject) => {
@@ -51,8 +60,8 @@ function open(
 }
 
 /** The same page and fonts as the CV. */
-export function renderLetterPdf(l: ResolvedLetter): Promise<Pdf> {
-  const { doc, finish } = open(`${l.name} cover letter`, l.name);
+export function renderLetterPdf(l: ResolvedLetter, generator?: string): Promise<Pdf> {
+  const { doc, finish } = open(`${l.name} cover letter`, l.name, generator);
   doc.font("Helvetica-Bold").fontSize(18).text(pdfText(l.name));
   doc.font("Helvetica").fontSize(10.5);
   if (l.contact) doc.text(pdfText(l.contact));
@@ -63,8 +72,8 @@ export function renderLetterPdf(l: ResolvedLetter): Promise<Pdf> {
 }
 
 /** PDF in the General CV's layout: A4, one column, built-in Helvetica, real text. */
-export function renderPdf(cv: ResolvedCv): Promise<Pdf> {
-  const { doc, finish } = open(`${cv.name} CV`, cv.name, CV, LEADING);
+export function renderPdf(cv: ResolvedCv, generator?: string): Promise<Pdf> {
+  const { doc, finish } = open(`${cv.name} CV`, cv.name, generator, CV, LEADING);
   const width = doc.page.width - CV.left - CV.right;
 
   /** Set the font and return the gap that puts its lines `leading` points apart. */
@@ -105,6 +114,7 @@ export function renderPdf(cv: ResolvedCv): Promise<Pdf> {
   centred(cv.name, "Helvetica-Bold", 18, 22);
   if (cv.title) centred(cv.title, "Helvetica", 10.5, LEADING);
   if (cv.contact) centred(cv.contact, "Helvetica", 8.8, LEADING);
+  if (cv.availability) centred(cv.availability, "Helvetica", 8.8, LEADING);
   if (cv.headline) {
     heading("Profile");
     doc.text(pdfText(cv.headline), CV.left, doc.y, { width, lineGap: font("Helvetica", 10.5) });

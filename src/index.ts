@@ -7,6 +7,7 @@ import { loadRules } from "./rules/load.ts";
 import { createServer } from "./server.ts";
 import { GoogleSheetsPort } from "./sheets/googleSheets.ts";
 import { todayLondon } from "./tracker/dates.ts";
+import { VERSION } from "./version.ts";
 
 const config = loadConfig();
 const deps = {
@@ -17,6 +18,7 @@ const deps = {
   cvDir: () => defaultCvDir(),
   docDir: () => defaultDocDir(),
   today: () => todayLondon(),
+  generator: `job-tracker MCP v${VERSION}`,
 };
 
 void serveStdio(() => createServer(deps));

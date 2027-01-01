@@ -13,9 +13,10 @@ import { registerMarkApplied } from "./tools/markApplied.ts";
 import { registerRankPostings } from "./tools/rankPostings.ts";
 import { registerUpdateStatus } from "./tools/updateStatus.ts";
 import type { Deps } from "./tools/shared.ts";
+import { VERSION } from "./version.ts";
 
 export function createServer(deps: Deps): McpServer {
-  const server = new McpServer({ name: "job-tracker", version: "0.9.2" });
+  const server = new McpServer({ name: "job-tracker", version: VERSION });
   registerGetProfile(server, deps);
   registerMatchProfile(server, deps);
   registerBuildCv(server, deps);

@@ -7,7 +7,7 @@ import { renderLetterPdf, unsupportedInPdf } from "../cv/render/pdf.ts";
 import { renderLetterBody, renderLetterTxt } from "../cv/render/txt.ts";
 import { decodeDeep, saveDoc } from "../cv/store.ts";
 import { jobKeywordsInput } from "./buildCv.ts";
-import { guard, refusal, type Deps, type Outcome } from "./shared.ts";
+import { guard, refusal, type BuildDeps, type Outcome } from "./shared.ts";
 
 export const buildLetterInput = z.object({
   letter: letterSchema,
@@ -20,7 +20,7 @@ export const buildLetterInput = z.object({
   dryRun: z.boolean().default(false).describe("Validate and return the text without writing any file"),
 });
 
-export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetterInput>): Promise<Outcome> {
+export async function runBuildLetter(deps: BuildDeps, raw: z.input<typeof buildLetterInput>): Promise<Outcome> {
   const input = buildLetterInput.parse(raw);
   const { jobKeywords, dryRun } = input;
   const { letter: doc, employerFacts } = decodeDeep({ letter: input.letter, employerFacts: input.employerFacts });
@@ -44,7 +44,7 @@ export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetter
   const txt = renderLetterTxt(resolved);
   const odd = unsupportedInPdf(txt);
   if (odd.length > 0) report.unshift(`Warning: the PDF font cannot show ${odd.join(" ")}; they are simplified there.`);
-  const pdf = await renderLetterPdf(resolved);
+  const pdf = await renderLetterPdf(resolved, deps.generator);
   if (pdf.pages > 1) {
     const message = `The PDF has ${pdf.pages} A4 pages; the limit is 1. Use fewer or shorter paragraphs.`;
     return refusal("Letter", [{ where: "length", message }], [], source);
@@ -62,7 +62,7 @@ export async function runBuildLetter(deps: Deps, raw: z.input<typeof buildLetter
   return { ok: true, text: [`Cover letter for ${company} / ${role} written:`, ...paths.map((p) => `  ${p}`), "", ...report].join("\n") };
 }
 
-export function registerBuildLetter(server: McpServer, deps: Deps): void {
+export function registerBuildLetter(server: McpServer, deps: BuildDeps): void {
   server.registerTool(
     "build_letter",
     {

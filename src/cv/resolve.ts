@@ -8,6 +8,8 @@ export interface ResolvedCv {
   title?: string;
   /** One line: email, phone, location, links. */
   contact: string;
+  /** "Availability: ...", under the contact line. */
+  availability?: string;
   /** Shown under a "Profile" heading. */
   headline?: string;
   sections: {
@@ -83,6 +85,7 @@ export function resolveCv(doc: CvDocument, profile: Profile): ResolvedCv {
     name,
     title: doc.title && [cleanText(doc.title), degreeOf(profile)].filter(Boolean).join(" | "),
     contact: line,
+    availability: doc.availability && `Availability: ${cleanText(doc.availability.text)}`,
     headline: doc.headline && cleanText(doc.headline),
     sections: orderSections(
       doc.sections.map((s) => ({

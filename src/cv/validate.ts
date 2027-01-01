@@ -366,6 +366,7 @@ export function validateCv(doc: CvDocument, profile: Profile, jobKeywords: strin
     }
     section.lines.forEach((l, i) => checkLine(`${section.heading} > line ${i + 1}`, l));
   }
+  if (doc.availability) checkLine("availability", doc.availability);
   if (doc.headline) {
     // These lines back the headline although the CV never shows them. Others (Skills...) count only when the CV does.
     const loose = usable.filter((s) => /^(?:target|workauthori)/.test(s.key)).flatMap((s) => s.loose.map((b) => b.text));

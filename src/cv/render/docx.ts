@@ -22,6 +22,7 @@ export async function renderDocx(cv: ResolvedCv): Promise<Buffer> {
   const children = [new Paragraph({ text: cv.name, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER })];
   if (cv.title) children.push(centred(cv.title, 21));
   if (cv.contact) children.push(centred(cv.contact, 18));
+  if (cv.availability) children.push(centred(cv.availability, 18));
   if (cv.headline) children.push(heading("Profile"), new Paragraph({ text: cv.headline }));
   for (const s of cv.sections) {
     children.push(heading(s.heading));

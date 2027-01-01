@@ -1,10 +1,11 @@
 {
-  "tests": 292,
+  "tests": 301,
   "static": [
     "typecheck",
     "unit tests",
     "no skipped, focused or to-do tests",
     "stdio smoke test",
+    "dist/cli.mjs matches a fresh build",
     "baseline: no fewer unit tests, no missing check"
   ],
   "live": [

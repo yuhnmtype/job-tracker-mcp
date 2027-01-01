@@ -105,6 +105,7 @@ check("no skipped, focused or to-do tests", () => {
   return "none";
 });
 check("stdio smoke test", smokeTest);
+check("dist/cli.mjs matches a fresh build", () => nodeScript(join("scripts", "build-cli.mjs"), "--check"));
 
 // ---------- Stage 2: live, read-only ----------
 

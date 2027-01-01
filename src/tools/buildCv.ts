@@ -8,7 +8,7 @@ import { countWords, resolveCv } from "../cv/resolve.ts";
 import { cvSchema } from "../cv/schema.ts";
 import { decodeDeep, saveDoc } from "../cv/store.ts";
 import { validateCv } from "../cv/validate.ts";
-import { guard, listIssues, refusal, type Deps, type Outcome } from "./shared.ts";
+import { guard, listIssues, refusal, type BuildDeps, type Outcome } from "./shared.ts";
 
 /** A page holds about 60 body lines; under 10 (a sixth) reads as a spill, not a page: one short section or its tail. */
 const SPARSE_LINES = 10;
@@ -33,7 +33,7 @@ export const buildCvInput = z.object({
   dryRun: z.boolean().default(false).describe("Validate and return the plain-text CV without writing any file"),
 });
 
-export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>): Promise<Outcome> {
+export async function runBuildCv(deps: BuildDeps, raw: z.input<typeof buildCvInput>): Promise<Outcome> {
   const input = buildCvInput.parse(raw);
   const { profile, source } = await deps.loadProfile();
   const doc = decodeDeep(input.cv);
@@ -60,7 +60,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
   const odd = formats.includes("pdf") ? unsupportedInPdf(text) : [];
   if (odd.length > 0) warnings.push({ where: "pdf", message: `The PDF font cannot show ${odd.join(" ")}; they are simplified there.` });
 
-  const pdf = await renderPdf(cv);
+  const pdf = await renderPdf(cv, deps.generator);
   if (pdf.pages > (input.maxPages ?? 2)) {
     const issue = { where: "length", message: `The PDF has ${pdf.pages} A4 pages; the limit is ${input.maxPages ?? 2}. Shorten or drop the least relevant lines.` };
     if (input.maxPages !== undefined) return refusal("CV", [issue], warnings, source);
@@ -88,7 +88,7 @@ export async function runBuildCv(deps: Deps, raw: z.input<typeof buildCvInput>):
   return { ok: true, text: [`CV for ${company} / ${role} written:`, ...paths.map((p) => `  ${p}`), "", ...report].join("\n") };
 }
 
-export function registerBuildCv(server: McpServer, deps: Deps): void {
+export function registerBuildCv(server: McpServer, deps: BuildDeps): void {
   server.registerTool(
     "build_cv",
     {

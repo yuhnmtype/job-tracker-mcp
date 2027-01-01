@@ -6,7 +6,7 @@
   with your own facts. The real file stays OUTSIDE the repo (profile.md is in .gitignore).
 
   Format
-    ## Section                       a group: Contact, Education, Experience, Projects, Skills, Never claim
+    ## Section                       a group: Contact, Target, Education, Experience, Projects, Skills, Never claim
     ### Title | Organisation | Dates  an item; add #tags at the end of the line to tag the whole item
     - A fact, written plainly #tag #another-tag     tags go at the END of the line
 
@@ -19,6 +19,9 @@
 - Email: sam@example.com
 - Location: Anytown, UK
 - GitHub: github.com/sam-example
+
+## Target
+- Part-time work in Anytown alongside my degree: up to 20 hours a week in term time, weekends and evenings
 
 ## Education
 ### BSc Computer Science | Example University | 2026 - 2030
