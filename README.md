@@ -7,7 +7,7 @@ An [MCP](https://modelcontextprotocol.io) server, written in TypeScript, that le
 
 Claude is the "brain" (reading postings, writing CVs and cover letters). This server is the "hands": it reads and writes the tracker and applies the same rules every time, with tests behind them.
 
-> **Status: v0.9.6.** Fifteen tools and a CLI, 348 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
+> **Status: v0.9.6.** Fifteen tools and a CLI, 365 tests, CI on Ubuntu and Windows. Every tool that writes to the sheet has been run against a real tracker. See [Limitations](#limitations).
 
 ## Why
 
@@ -145,7 +145,7 @@ Without `JOB_TRACKER_DATA` or `SHEET_ID` the server still starts: the CV, letter
 | `TAB_FULLTIME`, `TAB_PARTTIME`, `TAB_TRIAGE` | Tab names, if yours differ (also used by `init`). |
 | `JOB_TRACKER_OUTPUT` | Folder for CVs and letters (see `.env.example`). |
 
-For development: `npm test` runs the 348 unit tests (no account needed) and `npm run typecheck` the types.
+For development: `npm test` runs the 365 unit tests (no account needed) and `npm run typecheck` the types.
 
 ## Optional: use a Google Sheet instead
 
@@ -220,6 +220,8 @@ Every field has a default and unknown keys are rejected, so a typo is reported i
 | Part-time hours above the negotiable range | skip |
 | Part-time: zero-hours, shifts ending after midnight, heavy training or certificates (such as enhanced DBS), self-employed or commission-only, senior or "experience required" | skip when the posting says so; unknown never blocks |
 | Part-time: fixed shifts on a day in `partTime.unavailableDays` / `partTime.unconfirmedDays` | skip / warning |
+| Posting limits AI use in applications ("own work", "in your own words", AI-use guidelines; needs `postingId`) | warning with a note: draft only, rewrite in your own words, read their policy. Never a skip |
+| Posting says what the CV must include (grades, A Levels, UCAS, modules; needs `postingId`) | to check: `/apply` passes each line to the CV writer, and an item with no profile source is a gap to fill in |
 | Commute over your limit (separate limits for hybrid and on-site) | part-time: warning, or skip via `commute.overLimit`. Placement: a note ("likely relocation") to compare locations, never a warning or skip. A short commute is a bonus |
 | Pay below the floor: the legal minimum for your age band on that date (21+ from `turns21On`), raised to `minHourlyWageGbp` if that is higher | skip for part-time, warning for placements and internships |
 | Fixed weekday daytime shifts | warning |

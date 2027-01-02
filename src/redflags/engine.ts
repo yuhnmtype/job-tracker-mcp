@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { DAYS, type Rules } from "../rules/schema.ts";
 import { payFloor } from "../rules/wage.ts";
+import { AI_POLICY_NOTE, type PostingScan } from "./postingText.ts";
 
 const tri = z.enum(["yes", "no", "unknown"]).default("unknown");
 
@@ -110,7 +111,7 @@ function commuteLimit(facts: Facts, rules: Rules): CommuteLimit | null {
 }
 
 /** Apply the user's rules to the facts of one posting. Pure: no network, no files. */
-export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation {
+export function evaluate(facts: Facts, rules: Rules, today: string, scan?: PostingScan): Evaluation {
   const flags: Flag[] = [];
   const add = (severity: Severity, rule: string, message: string) => flags.push({ severity, rule, message });
   const placement = facts.search === "placement";
@@ -300,6 +301,14 @@ export function evaluate(facts: Facts, rules: Rules, today: string): Evaluation 
   // 10. Shifts versus classes
   if (facts.fixedWeekdayDaytimeShifts === true) {
     add("warn", "class-clash", "Fixed weekday daytime shifts may clash with your timetable. Compare against it before applying.");
+  }
+
+  // 11. The posting's own text (only when check_red_flags is given its postingId)
+  if (scan && scan.aiPolicy.length > 0) {
+    add("warn", "ai-use-policy", `${AI_POLICY_NOTE} The posting says: ${scan.aiPolicy.map((x) => `"${x}"`).join(" ")}`);
+  }
+  if (scan && scan.requiredCv.length > 0) {
+    add("check", "cv-must-include", `The posting asks the CV to include something specific. Put each in the CV from your profile, or fill it in the profile first; never guess it: ${scan.requiredCv.map((x) => `"${x}"`).join(" ")}`);
   }
 
   const verdict: Verdict = flags.some((f) => f.severity === "skip")

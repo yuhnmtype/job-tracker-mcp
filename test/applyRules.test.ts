@@ -97,3 +97,20 @@ describe("writer and reviewer rules", () => {
     assert.deepEqual(used.filter((t) => !tools.has(t)), []);
   });
 });
+
+// v0.9.6 addendum: the posting's own text (AI-use limits, required CV content).
+describe("/apply: AI-use limits and required CV content", () => {
+  it("passes the postingId to check_red_flags and never stops on an AI-use limit, printing its note at the top and in the summary", () => {
+    assert.match(apply, /Call `check_red_flags` with the `postingId`/);
+    assert.match(apply, /An `\[ai-use-policy\]` warning never stops the run:\*\* print its note at the top of your next message and again in the final summary/);
+    assert.match(apply, /the `\[ai-use-policy\]` note, if step 2 gave one/);
+  });
+
+  it("gives the writer the required CV content and reports each item with no source as a [content] gap, never filled in", () => {
+    assert.match(apply, /Keep each `\[cv-must-include\]` line: they are the MUST INCLUDE lines of step 4/);
+    assert.match(apply, /the MUST INCLUDE lines from step 2, quoted as the posting words them/);
+    assert.match(apply, /each `MISSING:` item from the writer as a `\[content\]` gap for me to fill in the profile \(never fill it in yourself\)/);
+    assert.match(cvWriter, /If the profile has no source for an item, leave it out and list it under `MISSING:`; never guess or invent a grade, a subject or a number/);
+    assert.match(cvWriter, /`MISSING:` each item the profile has no source for, or `MISSING: none`/);
+  });
+});

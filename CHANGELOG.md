@@ -16,6 +16,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   the copy and start every answer with a warning that gives the copy's date. With no copy, the error stands.
 - `match_profile` counts a vendor or practice through the product the profile names (Claude Code for Anthropic, GitHub
   Actions for CI), shown as "via alias". It works one way only, and never in the CV validator.
+- `check_red_flags` with a `postingId` reads the saved posting for two generic things seen in real postings: wording
+  that limits AI use in applications ("own work", "in your own words", AI-use guidelines) is a CAUTION with a note,
+  never SKIP; lines that say what the CV must include (grades, A Levels, UCAS, modules) go to the CV writer, and an
+  item the profile has no source for is shown as a gap to fill in, never invented.
 
 ### Changed
 - The CV title and Profile use the job title's own key words where the profile supports them. The Profile has 2 or 3
